@@ -1,4 +1,4 @@
-FREEDOM MOD MANAGER 1.7.0  -  a mod manager for Dirt Town
+FREEDOM MOD MANAGER 1.8.0  -  a mod manager for Dirt Town
 ============================================================
 
 Browse every Dirt Town mod on Nexus Mods, install with one click, switch mods on and off,
@@ -9,7 +9,7 @@ Free to share. Windows 10 or 11, Dirt Town on Steam.
 INSTALL (2 minutes)
 -------------------
 1. Unblock the zip first (Windows marks files from the internet):
-   right-click "FREEDOM Mod Manager 1.7.0.zip" > Properties > tick "Unblock" at the bottom > OK.
+   right-click "FREEDOM Mod Manager 1.8.0.zip" > Properties > tick "Unblock" at the bottom > OK.
    (No Unblock box? Skip this step.)
 
 2. Find your Dirt Town folder:

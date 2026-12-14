@@ -2,6 +2,15 @@ FREEDOM MOD MANAGER - PATCH NOTES
 A mod manager for Dirt Town, made for SLANGER
 ===================================================
 
+v1.8.0 - Ready for the Dirt Town December 13 update (vehicle mods on the Steam Workshop)
+- Steam Workshop vehicle mods show in INSTALLED again, read from the copy the game really loads
+  (AppData\Roaming\Dirt Town\<id>\workshop-mods). Shows loaded, new, updated on Steam or not loaded.
+- Steam Workshop sites show in INSTALLED too, as "Steam Workshop site".
+- Warns when the same mod is installed from Nexus AND subscribed on the Workshop: the game gets two copies.
+- FREEDOM never moves or deletes Steam's or the game's Workshop folders: unsubscribe on Steam for those.
+- Install button: shows "Installing..." while it works, and asks before reinstalling a mod you already have.
+- Every switch on/off is written to data\fmm.log, and the start line shows the game and profile folders again.
+
 v1.7.0
 - Installing a new mod loader now removes all its old versions by itself: old mods\mod_loader folders
   (game folder and profile), old loader backups and older loader downloads go to the Recycle Bin.

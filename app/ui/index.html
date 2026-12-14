@@ -471,7 +471,7 @@ function loaderOn(){ const c = (S && S.mods || []).find(m => m.core); return c &
 function modButton(m, big){
   if (m.isLoader) return loaderOn() ? `<span class="tag ok">Installed</span><button class="btn" data-install="${m.id}">Reinstall</button>` : `<button class="btn y" data-install="${m.id}">Install</button>`;
   if (m.update) return `<span class="tag up">Update ${esc(m.version)}</span><button class="btn y" data-install="${m.id}">Update</button>`;
-  if (m.installed) return `<span class="tag ok">Installed</span><button class="btn" data-install="${m.id}">Reinstall</button>`;
+  if (m.installed) return `<span class="tag ok">Installed &#10003;</span><button class="btn" data-install="${m.id}">Reinstall</button>`;
   const waiting = (S && S.jobs || []).some(j => j.nexusId === m.id && j.state === "waiting");
   if (waiting) return `<span class="tag warn">Waiting for download</span><button class="btn" data-cancel="${m.id}">Cancel</button>`;
   return `<button class="btn y" data-install="${m.id}">Install</button>`;
@@ -554,7 +554,7 @@ function renderInstalled(){
         <div class="iname">${esc(m.name)}<small>${m.version ? "v" + esc(m.version) : ""}</small></div>
         <div class="istat s-${esc(m.status)}">${esc(m.statusText)}${m.where === "fs" && /the game skips this file/.test(m.statusText) ? ` <a data-fsrename="${esc(m.key)}">fix the name</a>` : ""}</div>
       </div>
-      <div class="inex"><div class="where">${m.core ? "part of your setup" : m.where === "profile" ? "game's own mods" : m.where === "fs" ? (m.zip ? "mods folder" : "mods folder (unzipped)") : m.where === "workshop" ? "Steam Workshop" : "mods folder"}</div>${nx}</div>
+      <div class="inex"><div class="where">${m.core ? "part of your setup" : m.where === "profile" ? "game's own mods" : m.where === "fs" ? (m.zip ? "mods folder" : "mods folder (unzipped)") : m.where === "workshop" ? (m.site ? "Steam Workshop site" : "Steam Workshop") : "mods folder"}</div>${nx}</div>
     </div>`; }).join("") || `<div class="empty">Nothing here.</div>`;
   el.scrollTop = scroll;
   renderInstalledSide();
@@ -574,7 +574,10 @@ function renderInstalledSide(){
   const meta = [m.version ? "version " + esc(m.version) : "", m.author ? "by " + esc(m.author) : "", m.size ? bytes(m.size) : "", m.needsLoader ? "needs loader " + esc(m.needsLoader) : ""].filter(Boolean).join("  ·  ");
   let nexus;
   if (m.where === "workshop") {
-    nexus = `<div class="meta">This mod comes from the Steam Workshop: Steam keeps it up to date. Switch it on or off on the game's Mods page, and unsubscribe on Steam to remove it.</div>`;
+    nexus = m.site
+      ? `<div class="meta">A site from the Steam Workshop: Steam keeps it up to date and the game copies it into your profile (workshop\\${esc(m.workshopId || "")}). Pick it in the game's sites list. Unsubscribe on Steam to remove it.</div>`
+      : `<div class="meta">This mod comes from the Steam Workshop: Steam keeps it up to date and the game loads its own copy (workshop-mods\\${esc(m.workshopId || "")}). Unsubscribe on Steam to turn it off or remove it.</div>`;
+    if (m.duplicateOf) nexus += `<div class="s-warn" style="font-size:.86rem;margin:4px 0">Also installed from Nexus: <a data-sel="${esc(m.duplicateOf)}">show that copy</a></div>`;
   } else if (m.nexusId > 0) {
     const c = CAT.find(x => x.id === m.nexusId);
     nexus = `<div><a data-nexus="${m.nexusId}">${esc(c ? c.name : "Nexus mod " + m.nexusId)} (#${m.nexusId})</a></div>
@@ -766,7 +769,16 @@ document.addEventListener("click", async e => {
   const t = e.target.closest("[data-install],[data-cancel],[data-nexus],[data-mod],[data-key],[data-toggle],[data-uninstall],[data-openfolder],[data-readme],[data-link],[data-unlink],[data-closeside],[data-dismiss],[data-showinst],[data-goto],[data-sel],[data-cfgfile],#chk2,#s-savekey,#s-delkey,#s-keypage,#s-chk,#s-savefolders,#s-data,#s-quit");
   if (!t) return;
   const d = t.dataset;
-  if (d.install !== undefined) { e.stopPropagation(); t.disabled = true; await act("/api/install", { id: +d.install }); CAT.forEach(()=>{}); renderBrowseList(); if (selMod) renderBrowseSide(); return; }
+  if (d.install !== undefined) {
+    e.stopPropagation();
+    if (t.disabled || t.dataset.busy) return;
+    const cm = (CAT || []).find(x => x.id === +d.install);
+    const isLoader = +d.install === 87;
+    if (cm && !cm.update && (cm.installed || (isLoader && loaderOn())) && !confirm((cm.name || "This mod") + " is already installed.\n\nReinstall it anyway?")) return;
+    t.disabled = true; t.dataset.busy = "1"; if (t.tagName === "BUTTON") t.textContent = "Installing...";
+    try { await act("/api/install", { id: +d.install }); } finally { delete t.dataset.busy; }
+    renderBrowseList(); if (selMod) renderBrowseSide(); return;
+  }
   if (d.cancel !== undefined) { e.stopPropagation(); act("/api/cancelwait", { id: +d.cancel }, () => { renderBrowseList(); if (selMod) renderBrowseSide(); }); return; }
   if (d.nexus !== undefined) { e.stopPropagation(); api("/api/open", { what: "nexus", id: +d.nexus }); return; }
   if (d.toggle !== undefined) { e.stopPropagation(); const m = S.mods.find(x => x.key === d.toggle); if (m) act("/api/toggle", { key: m.key, on: !m.enabled }); return; }

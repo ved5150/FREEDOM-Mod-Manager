@@ -4,7 +4,7 @@ param([string]$Nxm = '', [switch]$NoWindow)
 
 $ErrorActionPreference = 'Stop'
 $AppName    = "FREEDOM Mod Manager"
-$AppVersion = '1.7.0'
+$AppVersion = '1.8.0'
 $AppDir     = $PSScriptRoot
 $Root       = Split-Path -Parent $AppDir
 $DataDir    = Join-Path $Root 'data'
@@ -683,26 +683,95 @@ function Find-WorkshopDir {
   return ''
 }
 
+function Read-Head([string]$file, [int]$max = 4096) {
+  # the first bytes of a file (Workshop sites can be 16 MB: only the top is needed)
+  try {
+    $fs = New-Object IO.FileStream($file, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    try { $buf = New-Object byte[] ([Math]::Min($max, [int]$fs.Length)); [void]$fs.Read($buf, 0, $buf.Length); return [Text.Encoding]::UTF8.GetString($buf) } finally { $fs.Close() }
+  } catch { return '' }
+}
+
+function Get-WorkshopItemId([string]$dir) {
+  # workshop.toml of a published mod: item = <Steam Workshop id>
+  $wt = Join-Path $dir 'workshop.toml'
+  if (-not (Test-Path -LiteralPath $wt)) { return '' }
+  $m = [regex]::Match((Read-Head $wt), '(?m)^\s*item\s*=\s*"?(\d+)"?')
+  if ($m.Success) { return $m.Groups[1].Value } else { return '' }
+}
+
+# Since the December 13 update (build 25c710534b58) the game copies each Workshop item into the profile:
+#   mods  -> <profile>\workshop-mods\<item>\  (plus installed.stamp), loaded from there
+#   sites -> <profile>\workshop\<item>\       (workshop.toml + <site>.toml, no mod.toml)
+# Steam's own download stays in steamapps\workshop\content\<app>\<item>\. All of these belong to the game: read only.
 function Get-WorkshopMods {
   $out = New-Object System.Collections.ArrayList
   if ($script:Cur.kind -ne 'dirttown') { return ,$out }
   $wd = Find-WorkshopDir
   $script:WorkshopDir = $wd
-  if (-not $wd) { return ,$out }
-  foreach ($d in (Get-ChildItem -LiteralPath $wd -Directory -ErrorAction SilentlyContinue)) {
-    $tf = Join-Path $d.FullName 'mod.toml'
-    if (-not (Test-Path -LiteralPath $tf)) { $sub = Get-ChildItem -LiteralPath $d.FullName -Filter 'mod.toml' -File -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -First 1; if ($sub) { $tf = $sub.FullName } else { continue } }
-    $ttext = [IO.File]::ReadAllText($tf); $t = Parse-Toml $ttext
-    $e = New-Entry ('w:' + $d.Name) 'workshop' $d.FullName $d.Name
-    $e['modId'] = $(if ($t['id']) { [string]$t['id'] } else { $d.Name }); $e['requires'] = @(Get-Requires $ttext)
-    $e.name = $(if ($t['name']) { [string]$t['name'] } else { "Workshop item $($d.Name)" })
-    if ($t['version']) { $e.version = [string]$t['version'] }
-    if ($t['author']) { $e.author = [string]$t['author'] }
-    if ($t['description']) { $e.description = [string]$t['description'] }
-    Add-Tag $e 'STEAM WORKSHOP'; Add-Tag $e 'OFFICIAL FORMAT'
-    $e.size = Get-DirSize $d.FullName
-    $e.status = 'ok'; $e.statusText = 'from the Steam Workshop: switch it on or off on the game''s Mods page, unsubscribe on Steam to remove it'
-    $e['workshopId'] = $d.Name
+  $wm = if ($script:ProfDir) { Join-Path $script:ProfDir 'workshop-mods' } else { '' }
+  $ws = if ($script:ProfDir) { Join-Path $script:ProfDir 'workshop' } else { '' }
+  $rlog = Get-RunLog
+  $ids = [ordered]@{}
+  foreach ($root in @($wd, $wm, $ws)) {
+    if (-not $root -or -not (Test-Path -LiteralPath $root)) { continue }
+    foreach ($d in (Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) { if ($d.Name -match '^\d+$') { $ids[$d.Name] = $true } }
+  }
+  foreach ($id in $ids.Keys) {
+    $steamCopy = if ($wd) { Join-Path $wd $id } else { '' }; if ($steamCopy -and -not (Test-Path -LiteralPath $steamCopy)) { $steamCopy = '' }
+    $gameCopy  = if ($wm) { Join-Path $wm $id } else { '' };  if ($gameCopy -and -not (Test-Path -LiteralPath $gameCopy)) { $gameCopy = '' }
+    $siteCopy  = if ($ws) { Join-Path $ws $id } else { '' };  if ($siteCopy -and -not (Test-Path -LiteralPath $siteCopy)) { $siteCopy = '' }
+
+    # a mod: mod.toml in the game's copy or in Steam's download
+    $tf = ''
+    foreach ($c in @($gameCopy, $steamCopy)) { if ($c -and (Test-Path -LiteralPath (Join-Path $c 'mod.toml'))) { $tf = Join-Path $c 'mod.toml'; break } }
+    if ($tf) {
+      $path = Split-Path -Parent $tf
+      $ttext = [IO.File]::ReadAllText($tf); $t = Parse-Toml $ttext
+      $e = New-Entry ('w:' + $id) 'workshop' $path $id
+      $e['modId'] = $(if ($t['id']) { [string]$t['id'] } else { $id }); $e['requires'] = @(Get-Requires $ttext)
+      $e.name = $(if ($t['name']) { [string]$t['name'] } else { "Workshop item $id" })
+      if ($t['version']) { $e.version = [string]$t['version'] }
+      if ($t['author']) { $e.author = [string]$t['author'] }
+      if ($t['description']) { $e.description = [string]$t['description'] }
+      [void]$e.mods.Add($e['modId'])
+      Add-Tag $e 'STEAM WORKSHOP'; Add-Tag $e 'OFFICIAL FORMAT'
+      if (Get-ChildItem -LiteralPath $path -Filter '*.luau' -File -ErrorAction SilentlyContinue | Select-Object -First 1) { Add-Tag $e 'SCRIPTS' }
+      $e.size = Get-DirSize $path
+      $e.mtime = (Get-Item -LiteralPath $path).LastWriteTime.ToString('o')
+      $steamVer = ''
+      if ($steamCopy -and $gameCopy -and (Test-Path -LiteralPath (Join-Path $steamCopy 'mod.toml'))) { $steamVer = [string](Parse-Toml (Read-Head (Join-Path $steamCopy 'mod.toml')))['version'] }
+      $mid = [string]$e['modId']
+      if (-not $steamCopy) { $e.status = 'warn'; $e.statusText = 'no longer subscribed on Steam: this is the game''s leftover copy' }
+      elseif (-not $gameCopy) { $e.status = 'new'; $e.statusText = 'subscribed: the game copies it in at its next start' }
+      elseif ($steamVer -and $steamVer -ne $e.version) { $e.status = 'new'; $e.statusText = "updated on Steam ($steamVer): the game copies the new version at its next start" }
+      elseif ($rlog.loaded.ContainsKey($mid) -or $rlog.loaded.ContainsKey($id)) { $e.status = 'ok'; $e.statusText = 'loaded (from the Steam Workshop)' }
+      else {
+        $why = @($rlog.other | Where-Object { $_ -like "*'$mid'*" -or $_ -like "*$id*" }) | Select-Object -First 1
+        if ($why) { $e.status = 'error'; $e.statusText = 'not loaded: ' + $why }
+        elseif ($rlog.found) { $e.status = 'unknown'; $e.statusText = 'not seen at the last game start' }
+        else { $e.status = 'unknown'; $e.statusText = 'the game has not started yet' }
+      }
+      $e['workshopId'] = $id; $e['workshopItem'] = $id
+      $e['steamCopy'] = $steamCopy; $e['gameCopy'] = $gameCopy
+      [void]$out.Add($e)
+      continue
+    }
+
+    # a site: workshop.toml and <site>.toml, no mod.toml
+    $sd = if ($siteCopy) { $siteCopy } else { $steamCopy }
+    if (-not $sd -or -not (Test-Path -LiteralPath (Join-Path $sd 'workshop.toml'))) { continue }
+    $st = Get-ChildItem -LiteralPath $sd -Filter '*.toml' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'workshop.toml' } | Select-Object -First 1
+    $e = New-Entry ('w:' + $id) 'workshop' $sd $id
+    $e['site'] = $true; $e['workshopId'] = $id; $e['workshopItem'] = $id
+    $head = if ($st) { Parse-Toml (Read-Head $st.FullName) } else { @{} }
+    $e.name = $(if ($head['name']) { [string]$head['name'] } elseif ($st) { $st.BaseName } else { "Workshop site $id" })
+    $au = Parse-Toml (Read-Head (Join-Path $sd 'workshop.toml')); if ($au['author']) { $e.author = [string]$au['author'] }
+    Add-Tag $e 'STEAM WORKSHOP'; Add-Tag $e 'SITE'
+    $e.size = Get-DirSize $sd
+    $e.mtime = (Get-Item -LiteralPath $sd).LastWriteTime.ToString('o')
+    if (-not $steamCopy) { $e.status = 'warn'; $e.statusText = 'site no longer subscribed on Steam: this is the game''s leftover copy' }
+    elseif (-not $siteCopy) { $e.status = 'new'; $e.statusText = 'site subscribed: the game copies it in at its next start' }
+    else { $e.status = 'ok'; $e.statusText = 'a site: pick it in the game''s sites list' }
     [void]$out.Add($e)
   }
   return ,$out
@@ -818,6 +887,7 @@ function Scan-Mods {
       $t = Parse-Toml $ttext
       $e = New-Entry ('p:' + $d.Name) 'profile' $d.FullName $d.Name
       $e['modId'] = $(if ($t['id']) { [string]$t['id'] } else { $d.Name }); $e['requires'] = @(Get-Requires $ttext)
+      $e['workshopItem'] = Get-WorkshopItemId $d.FullName
       $e.enabled = $on; $e.mtime = $d.LastWriteTime.ToString('o')
       [void]$e.mods.Add($d.Name)
       if ($t['name']) { $e.name = [string]$t['name'] }
@@ -842,8 +912,21 @@ function Scan-Mods {
     }
   }
 
-  # Steam Workshop items (game 0.2.0 build 3c3449b46d64 and later): read only here, the game switches them
+  # Steam Workshop items (game 0.2.0 build 3c3449b46d64 and later): read only here, Steam and the game own them
   foreach ($w in (Get-WorkshopMods)) { [void]$list.Add($w) }
+
+  # the same mod from Nexus and from the Steam Workshop: the game gets two copies with the same id
+  foreach ($w in @($list | Where-Object { $_.where -eq 'workshop' -and -not $_['site'] })) {
+    foreach ($e in $list) {
+      if ($e.where -ne 'profile' -or -not $e.enabled) { continue }
+      $sameItem = $e['workshopItem'] -and $e['workshopItem'] -eq $w['workshopItem']
+      $sameId = $e['modId'] -and $e['modId'] -ieq $w['modId']
+      if (-not ($sameItem -or $sameId)) { continue }
+      $e['duplicateOf'] = $w.key; $w['duplicateOf'] = $e.key
+      $e.status = 'warn'; $e.statusText = "also subscribed on the Steam Workshop ($($w.name)): the game gets two copies of '$($e['modId'])'. Uninstall this one or unsubscribe on Steam"
+      $w.status = 'warn'; $w.statusText = "also installed from Nexus ($($e.name)): the game gets two copies of '$($w['modId'])'. Unsubscribe on Steam or uninstall the Nexus copy"
+    }
+  }
 
   # what the game's own mods need ([[requires]]) and the 256 MB limit
   $have = @{}
@@ -863,7 +946,12 @@ function Scan-Mods {
 function Scan-Key {
   $parts = New-Object System.Collections.ArrayList
   $ll = if ($script:GameMods) { Join-Path $script:GameMods 'modloader.log' } else { '' }
-  foreach ($p in @($script:GameMods, $script:ProfMods, $script:ProfOff, $ll)) {
+  $wsDirs = @()
+  if ($script:Cur.kind -eq 'dirttown') {
+    if ($script:ProfDir) { $wsDirs = @((Join-Path $script:ProfDir 'workshop-mods'), (Join-Path $script:ProfDir 'workshop')) }
+    if ($script:WorkshopDir) { $wsDirs += $script:WorkshopDir }
+  }
+  foreach ($p in @($script:GameMods, $script:ProfMods, $script:ProfOff, $ll) + $wsDirs) {
     if ($p -and (Test-Path -LiteralPath $p)) { [void]$parts.Add((Get-Item -LiteralPath $p).LastWriteTimeUtc.Ticks) }
   }
   foreach ($p in @($script:FsOff, $script:FsLog)) { if ($p -and (Test-Path -LiteralPath $p)) { [void]$parts.Add((Get-Item -LiteralPath $p).LastWriteTimeUtc.Ticks) } }
@@ -1098,8 +1186,20 @@ function Set-Job($j, [string]$st, [string]$detail) {
 }
 
 # ------------------------------------------------------------------ install / uninstall / switch
+function Test-GameOwned([string]$path) {
+  # Steam's Workshop downloads and the game's own copies of them (workshop, workshop-mods): never moved or deleted here
+  if (-not $path) { return $false }
+  $full = [IO.Path]::GetFullPath($path).TrimEnd('\') + '\'
+  $owned = New-Object System.Collections.ArrayList
+  if ($script:WorkshopDir) { [void]$owned.Add($script:WorkshopDir) }
+  if ($script:ProfDir) { [void]$owned.Add((Join-Path $script:ProfDir 'workshop-mods')); [void]$owned.Add((Join-Path $script:ProfDir 'workshop')) }
+  foreach ($o in $owned) { $of = [IO.Path]::GetFullPath($o).TrimEnd('\') + '\'; if ($full.StartsWith($of, [StringComparison]::OrdinalIgnoreCase) -or $full -ieq $of) { return $true } }
+  return $false
+}
+
 function Remove-ToBin([string]$path) {
   if (-not (Test-Path -LiteralPath $path)) { return }
+  if (Test-GameOwned $path) { Log "refused to remove $path : it belongs to Steam / the game (Workshop)"; throw 'That is a Steam Workshop folder: Steam and the game manage it. Unsubscribe on Steam to remove it.' }
   if ((Get-Item -LiteralPath $path).PSIsContainer) {
     [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($path, [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs, [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin)
   } else {
@@ -1309,7 +1409,7 @@ function Run-Install([string]$file, [int]$nexusId, [string]$nexusVersion, $job) 
 
 function Set-Enabled($e, [bool]$on) {
   if ($e.core) { throw 'The mod loader cannot be switched off here.' }
-  if ($e.where -eq 'workshop') { throw 'Steam Workshop mods are switched on and off on the game''s Mods page.' }
+  if ($e.where -eq 'workshop' -or (Test-GameOwned $e.path)) { throw 'Steam Workshop items are managed by Steam and the game: unsubscribe on Steam to turn one off or remove it.' }
   if ($e.enabled -eq $on) { return }
   if ($e.where -eq 'fs') {
     $dest = if ($on) { Join-Path $script:GameMods (Split-Path -Leaf $e.path) } else { Join-Path $script:FsOff (Split-Path -Leaf $e.path) }
@@ -1601,7 +1701,7 @@ function Api-Share {
   $mods = Get-Mods $true
   $list = New-Object System.Collections.ArrayList
   foreach ($e in $mods) {
-    if ($e.core -or -not $e.enabled) { continue }
+    if ($e.core -or -not $e.enabled -or $e['site']) { continue }
     $sid = [int]$e.nexusId; if ($sid -le 0 -and $e.match) { $sid = [int]$e.match.id }
     [void]$list.Add(@{ n = $e.name; i = $sid; v = $(if ($e.nexusVersion) { $e.nexusVersion } else { [string]$e.version }); k = $e.key; w = $(if ($e.where -in @('profile', 'workshop')) { 'p' } else { 'g' }); m = @($e.mods); h = (Get-ContentHash $e.path); x = [int]($sid -le 0) })
   }
@@ -2033,7 +2133,9 @@ function Handle-Api([string]$method, [string]$path, $q, $body, [string]$uploadFi
     }
     '/api/toggle' {
       $e = Find-Entry ([string](G $body 'key')); if (-not $e) { throw 'That mod is not there any more.' }
-      Set-Enabled $e ([bool](G $body 'on'))
+      $wantOn = [bool](G $body 'on')
+      try { Set-Enabled $e $wantOn } catch { Log "switch $(if ($wantOn) { 'on' } else { 'off' }) $($e.name) [$($e.key)] FAILED: $($_.Exception.Message)"; throw }
+      Log "switch $(if ($wantOn) { 'on' } else { 'off' }) $($e.name) [$($e.key)] $($e.path)"
       return @{ ok = $true; message = $(if ([bool](G $body 'on')) { "$($e.name) is on." } else { "$($e.name) is off." }) }
     }
     '/api/uninstall' {
@@ -2324,9 +2426,8 @@ Write-Host '  Close this window to stop it. It also stops by itself a few minute
 Write-Host ''
 Write-Host "  Dirt Town:  $(if ($script:GameDir) { $script:GameDir } else { 'not found (set it in Settings)' })"
 Write-Host ''
-Log "--- $AppName $AppVersion started. Game: $script:GameDir  Profile: $script:ProfDir  Downloads: $script:DlDir"
-
 Select-Game ([string](G $Settings 'game'))
+Log "--- $AppName $AppVersion started. Game: $script:GameDir  Profile: $script:ProfDir  Downloads: $script:DlDir"
 Load-CatalogCache
 $llog0 = if ($script:Cur.kind -eq 'dirttown') { Get-LoaderLog } else { @{ build = '' } }
 if (-not $State['messages'].Count -and -not (G $State 'welcomed')) {
