@@ -816,7 +816,7 @@ async function mhInstall(btn){
 function filteredMods(){
   const q = $("#fq").value.trim().toLowerCase();
   return (S.mods||[]).filter(m => {
-    if (q && !(m.name + " " + m.folder + " " + (m.mods||[]).join(" ")).toLowerCase().includes(q)) return false;
+    if (q && !(m.name + " " + m.folder + " " + (m.mods||[]).join(" ") + " " + (m.copies||[]).map(c => c.folder + " " + (c.name||"")).join(" ")).toLowerCase().includes(q)) return false;
     if (ifilter === "updates") return m.nexus === "update";
     if (ifilter === "problems") return m.status === "error" || m.status === "warn";
     if (ifilter === "off") return !m.enabled && !m.core;
@@ -890,6 +890,7 @@ function renderInstalledSide(){
     <div class="path">${esc(m.path)}</div>
     ${m.description ? `<div class="desc" style="margin-top:10px">${esc(m.description)}</div>` : ""}
     ${(m.mods && m.mods.length > 1) ? `<div class="meta" style="margin-top:6px">Holds: ${esc(m.mods.join(", "))}</div>` : ""}
+    ${(m.copies && m.copies.length) ? `<div class="meta" style="margin-top:6px" title="The mod loader copies these into the game's own mods folder at each game start. They come and go with this mod.">Adds to the game's mods: ${esc(m.copies.map(c => c.name || c.folder).join(", "))}</div>` : ""}
     <div style="margin-top:10px">${tags}</div>
     <div class="istat s-${esc(m.status)}" style="font-size:.86rem;margin-top:8px">Last game start: ${esc(m.statusText)}</div>
     <div class="btns">
@@ -1199,7 +1200,7 @@ async function compareCode(){
   $("#matchres").innerHTML = `<div class="sec"><h3>Compared with the host's ${r.hostCount} mod(s)${r.made ? " (code made " + esc(r.made) + ")" : ""}</h3>
     <div style="font-size:.95rem;margin-bottom:8px">${head}</div>
     ${dlIds.length > 1 ? `<div class="btns"><button class="btn y" id="dlall">Download all missing from Nexus (${dlIds.length})</button><span class="note" style="align-self:center">Opens each one on Nexus: press Manual download on each page, they install by themselves.</span></div>` : ""}
-    ${r.top.map(t => `<div class="req"><span class="k ${t.bad ? "s-error" : "s-ok"}">${t.bad ? "FIX" : "OK"}</span><span>${esc(t.text)}${t.install ? ` <a data-install="${t.install}">get the loader</a>` : ""}</span></div>`).join("")}
+    ${r.top.map(t => `<div class="req"><span class="k ${t.bad ? "s-error" : "s-ok"}">${t.bad ? "FIX" : "OK"}</span><span>${esc(t.text)}${t.install ? ` <a data-install="${t.install}">get the loader</a>` : ""}</span>${t.loader ? `<button class="btn y" data-loaderver="${esc(t.loader)}" style="margin-left:auto">Use loader ${esc(t.loader)}</button>` : ""}</div>`).join("")}
     ${items.map(i => {
       let b = "";
       if ((i.state === "missing" || i.state === "version" || i.state === "files") && i.nexusId > 0) b = `<button class="btn y" data-install="${i.nexusId}">${i.state === "missing" ? "Download" : i.state === "files" ? "Reinstall" : "Update"}</button>`;
@@ -1215,6 +1216,8 @@ $("#compare").addEventListener("click", compareCode);
 $("#packmods").addEventListener("click", async () => { toast("Packing your mods..."); await act("/api/pack", {}); });
 document.addEventListener("click", async e => {
   if (e.target.closest("[data-hostpack]")) { $("#file").click(); return; }
+  const lv = e.target.closest("[data-loaderver]");
+  if (lv) { lv.disabled = true; await act("/api/loader/match", { version: lv.dataset.loaderver }); if (lastCode) compareCode(); return; }
   if (e.target.id === "dlall") {
     e.target.disabled = true;
     for (const id of (window._dlIds || [])) { await api("/api/install", { id }); await new Promise(r => setTimeout(r, 1200)); }

@@ -1118,7 +1118,10 @@ function Scan-Mods {
     }
   }
 
-  # the game's own mods (format 2) in the profile: mods\<id> on, mods_off\<id> off
+  # the game's own mods (format 2) in the profile: mods\<id> on, mods_off\<id> off.
+  # Copies the mod loader makes from a loader mod's official\ folder (.modloader in them) are shown as part of
+  # that loader mod, not as mods of their own: they come and go with it.
+  $loaderCopies = New-Object System.Collections.ArrayList
   foreach ($pair in @(@($script:ProfMods, $true), @($script:ProfOff, $false))) {
     $dir = $pair[0]; $on = $pair[1]
     if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { continue }
@@ -1151,8 +1154,22 @@ function Scan-Mods {
         elseif ($rlog.found) { $e.status = 'unknown'; $e.statusText = 'not seen at the last game start' }
         else { $e.status = 'unknown'; $e.statusText = 'the game has not started yet' }
       }
+      $lsrc = Get-LoaderSource $d.FullName
+      if ($null -ne $lsrc) { $e['loaderSource'] = $lsrc; [void]$loaderCopies.Add($e); continue }
       [void]$list.Add($e)
     }
+  }
+  foreach ($c in $loaderCopies) {
+    $src = $null
+    if ($c['loaderSource']) { foreach ($g in $list) { if ($g.where -eq 'game' -and [string]$g.folder -ieq [string]$c['loaderSource']) { $src = $g; break } } }
+    if ($src) {
+      if (-not $src.Contains('copies')) { $src['copies'] = New-Object System.Collections.ArrayList }
+      [void]$src['copies'].Add(@{ folder = $c.folder; modId = [string]$c['modId']; name = $c.name; path = $c.path; status = $c.status; statusText = $c.statusText; enabled = $c.enabled })
+      continue
+    }
+    # its loader mod is gone: the loader turns such a copy off at the next game start
+    $c.status = 'warn'; $c.statusText = "made by the mod loader from '$($c['loaderSource'])', which is not installed any more: the loader turns it off at the next game start (or uninstall it)"
+    [void]$list.Add($c)
   }
 
   # Steam Workshop items (game 0.2.0 build 3c3449b46d64 and later): read only here, Steam and the game own them
@@ -1174,6 +1191,7 @@ function Scan-Mods {
   # what the game's own mods need ([[requires]]) and the 256 MB limit
   $have = @{}
   foreach ($e in $list) { if ($e.where -in @('profile', 'workshop') -and $e.enabled) { $have[[string]$e.folder] = $true; if ($e.Contains('modId')) { $have[[string]$e['modId']] = $true } } }
+  foreach ($e in $list) { if ($e.enabled -and $e.Contains('copies')) { foreach ($c in $e['copies']) { if ($c.enabled) { $have[[string]$c.folder] = $true; if ($c.modId) { $have[$c.modId] = $true } } } } }
   foreach ($e in $list) {
     if ($e.where -notin @('profile', 'workshop') -or -not $e.enabled) { continue }
     $miss = @(@($e['requires']) | Where-Object { $_ -and -not $have.ContainsKey($_) })
@@ -2038,8 +2056,11 @@ function Api-Share {
     if ($e.where -eq 'profile') { $src = Get-LoaderSource $e.path; if ($null -ne $src) { $hm['lc'] = $src } }   # made by the mod loader from a loader mod
     [void]$list.Add($hm)
   }
-  $obj = @{ a = $AppVersion; g = $llog.build; gv = $llog.gameVersion; l = $llog.version; t = (Get-Date).ToString('yyyy-MM-dd HH:mm'); mods = $list }
-  return @{ ok = $true; code = (Pack-Code (ToJson $obj)); count = $list.Count; game = "$($llog.gameVersion) $($llog.build)"; loader = $llog.version }
+  $myLoader = $llog.version
+  $ldll = if ($script:GameDir) { Join-Path $script:GameDir 'version.dll' } else { '' }
+  if ($ldll -and (Test-Path -LiteralPath $ldll)) { $dv = Get-LoaderVersionOf $ldll; if ($dv) { $myLoader = [string]$dv } }
+  $obj = @{ a = $AppVersion; g = $llog.build; gv = $llog.gameVersion; l = $myLoader; t = (Get-Date).ToString('yyyy-MM-dd HH:mm'); mods = $list }
+  return @{ ok = $true; code = (Pack-Code (ToJson $obj)); count = $list.Count; game = "$($llog.gameVersion) $($llog.build)"; loader = $myLoader }
 }
 
 # the local mod for one of the host's mods. $used: keys already matched to another of the host's mods
@@ -2085,8 +2106,12 @@ function Api-Match([string]$code) {
   if ($hostGame -and $llog.build -and $hostGame -ne $llog.build) { [void]$top.Add(@{ bad = $true; text = "The host's game is build $hostGame, yours is $($llog.build). Everyone needs the same game version: update Dirt Town in Steam (or switch to the same Steam branch)." }) }
   elseif ($hostGame) { [void]$top.Add(@{ bad = $false; text = "Same game version as the host ($([string](G $h 'gv')) $hostGame)." }) }
   if ($hostLoader) {
-    if (-not $llog.version) { [void]$top.Add(@{ bad = $true; text = "The host uses Dirt Town Mod Loader $hostLoader and you have none."; install = $LoaderNexusId }) }
-    elseif ($hostLoader -ne $llog.version) { [void]$top.Add(@{ bad = $true; text = "The host uses Dirt Town Mod Loader $hostLoader, you have $($llog.version). Use the same version."; install = $LoaderNexusId }) }
+    # the loader next to dirttown.exe now (its log only changes at the next game start)
+    $myLoader = $llog.version
+    $ldll = if ($script:GameDir) { Join-Path $script:GameDir 'version.dll' } else { '' }
+    if ($ldll -and (Test-Path -LiteralPath $ldll)) { $dv = Get-LoaderVersionOf $ldll; if ($dv) { $myLoader = [string]$dv } } elseif ($ldll) { $myLoader = '' }
+    if (-not $myLoader) { [void]$top.Add(@{ bad = $true; text = "The host uses Dirt Town Mod Loader $hostLoader and you have none."; loader = $hostLoader }) }
+    elseif ((Compare-Ver $hostLoader $myLoader) -ne 0) { [void]$top.Add(@{ bad = $true; text = "The host uses Dirt Town Mod Loader $hostLoader, you have $myLoader. Use the same version."; loader = $hostLoader }) }
     else { [void]$top.Add(@{ bad = $false; text = "Same mod loader as the host ($hostLoader)." }) }
   }
   foreach ($hm in (G $h 'mods')) {
@@ -2104,8 +2129,11 @@ function Api-Match([string]$code) {
     if (-not $e -and $ws) {
       $it.state = 'missing'; $it.text = 'A Steam Workshop mod you are not subscribed to. Subscribe to it in Steam (the game copies it in at its next start), or install the host''s pack.'
     } elseif (-not $e -and $null -ne $lc) {
-      $haveSrc = $lc -and @($mods | Where-Object { $_.where -eq 'game' -and $_.enabled -and [string]$_.folder -ieq [string]$lc }).Count -gt 0
-      if ($haveSrc) { $it.state = 'auto'; $it.text = "The mod loader makes this from the loader mod '$lc' when the game starts." }
+      $srcE = $null; if ($lc) { $srcE = $mods | Where-Object { $_.where -eq 'game' -and $_.enabled -and [string]$_.folder -ieq [string]$lc } | Select-Object -First 1 }
+      $hmNames = G $hm 'm'; $hmNames = @($hmNames)
+      $made = $srcE -and $srcE.Contains('copies') -and @($srcE['copies'] | Where-Object { $hmNames -contains $_.folder -or $hmNames -contains $_.modId }).Count -gt 0
+      if ($made) { $it.state = 'ok'; $it.text = "Made by the mod loader from '$lc'" }
+      elseif ($srcE) { $it.state = 'auto'; $it.text = "The mod loader makes this from the loader mod '$lc' when the game starts." }
       else { $it.state = 'missing'; $it.text = "The mod loader makes this from the host's loader mod$(if ($lc) { " '$lc'" }). Install that one (it is in this list) and start the game once." }
     } elseif (-not $e -and [string](G $hm 'w') -eq 'p') {
       $it.state = 'missing'; $it.text = 'One of the game''s own mods the host has and you do not. The game is meant to bring it along when you join; if it says your game data differs, install the host''s pack.'
@@ -2637,6 +2665,64 @@ function Api-Install([int]$id) {
   return @{ ok = $true; opened = $true; message = "Opened $name on Nexus. Download it there: it is installed by itself when the download finishes." }
 }
 
+# put in exactly the host's mod loader version: a copy FREEDOM kept, then a download already on the PC,
+# else the loader's Nexus files with that version's download opened (it installs by itself when it lands)
+function Api-LoaderMatch([string]$want) {
+  if ($script:Cur.kind -ne 'dirttown') { throw 'The mod loader is only for Dirt Town.' }
+  if (-not $script:GameDir) { throw 'Dirt Town was not found. Set its folder in Settings.' }
+  $want = $want.Trim().TrimStart('v', 'V')
+  if (-not $want) { return Api-Install $LoaderNexusId }
+  $dll = Join-Path $script:GameDir 'version.dll'
+  $have = if (Test-Path -LiteralPath $dll) { [string](Get-LoaderVersionOf $dll) } else { '' }
+  if ($have -and (Compare-Ver $have $want) -eq 0) { return @{ ok = $true; message = "You already have Dirt Town Mod Loader $want." } }
+
+  # 1. a version.dll FREEDOM kept when it replaced the loader
+  $bkd = Join-Path $DataDir 'loader_backup'
+  if (Test-Path -LiteralPath $bkd) {
+    $kept = Get-ChildItem -LiteralPath $bkd -File -ErrorAction SilentlyContinue | Where-Object { (Compare-Ver ([string](Get-LoaderVersionOf $_.FullName)) $want) -eq 0 } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($kept) {
+      if (Game-Running) { throw 'Close Dirt Town first: the loader is in use while the game runs.' }
+      if (Test-Path -LiteralPath $dll) { Copy-Item -LiteralPath $dll -Destination (Join-Path $bkd ('version.dll.' + (Get-Date).ToString('yyyyMMdd-HHmmss'))) -Force }
+      Copy-Item -LiteralPath $kept.FullName -Destination $dll -Force
+      $State['links']['core:loader'] = @{ id = $LoaderNexusId; version = $want; file = $kept.Name; installed = (Get-Date).ToString('o') }; $script:StateDirty = $true; $script:Mods = $null
+      Log "loader: put back $want from $($kept.Name) (had $have)"
+      return @{ ok = $true; message = "Put in Dirt Town Mod Loader $want (the copy FREEDOM kept).$(if ($have) { " The $have it replaced is kept too." })" }
+    }
+  }
+
+  # 2. that version's download already on this PC
+  foreach ($dir in @($script:DlDir, (Join-Path $DataDir 'downloads'))) {
+    if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { continue }
+    $f = Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.zip', '.rar', '.7z') } | Where-Object { $nx = Parse-NexusName $_.BaseName; $nx -and $nx.id -eq $LoaderNexusId -and (Compare-Ver $nx.version $want) -eq 0 } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($f) {
+      $job = New-Job "Dirt Town Mod Loader $want" "From your downloads: $($f.Name)" 'installing'; $job['nexusId'] = $LoaderNexusId; $job['file'] = $f.FullName
+      $r = Run-Install $f.FullName $LoaderNexusId $want $job
+      return @{ ok = [bool]($r.ok -or $r.deferred); message = $r.message }
+    }
+  }
+
+  # 3. Nexus: open that version's download (Manual download), FREEDOM installs it when it lands in Downloads
+  $url = "https://www.nexusmods.com/$GameDomain/mods/$LoaderNexusId`?tab=files"
+  $found = $false
+  if ([string](G $Settings 'apiKey')) {
+    try {
+      $fr = FromJson (Invoke-Http 'GET' "https://api.nexusmods.com/v1/games/$GameDomain/mods/$LoaderNexusId/files.json" $null (Nexus-Headers))
+      $files = G $fr 'files'
+      $hit = @($files) | Where-Object { (Compare-Ver ([string](G $_ 'version')) $want) -eq 0 -and [string](G $_ 'category_name') -notin @('DELETED', 'REMOVED') } | Select-Object -Last 1
+      if ($hit) { $url = "https://www.nexusmods.com/$GameDomain/mods/$LoaderNexusId`?tab=files&file_id=$([long](G $hit 'file_id'))"; $found = $true }
+    } catch { Log "loader files: $($_.Exception.Message)" }
+  }
+  $job = New-Job "Dirt Town Mod Loader $want" "Waiting for your download of version ${want}: press Manual download on Nexus (then Slow download if it asks)." 'waiting'
+  $job['nexusId'] = $LoaderNexusId
+  for ($i = $State['pending'].Count - 1; $i -ge 0; $i--) { if ([int](G $State['pending'][$i] 'id') -eq $LoaderNexusId) { $State['pending'].RemoveAt($i) } }
+  [void]$State['pending'].Add(@{ id = $LoaderNexusId; since = (Get-Date).ToString('o'); job = $job['id']; game = $script:Cur.id })
+  $script:StateDirty = $true
+  Start-Process $url
+  $msg = if ($found) { "Opened the download of Dirt Town Mod Loader $want on Nexus: press Manual download. It is installed by itself when the download finishes." }
+         else { "Opened the mod loader's files on Nexus: download version $want (older versions are under Old files). It is installed by itself when the download finishes." }
+  return @{ ok = $true; opened = $true; message = $msg }
+}
+
 function Api-Loader {
   $llog = Get-LoaderLog
   $rlog = Get-RunLog
@@ -2718,6 +2804,7 @@ function Handle-Api([string]$method, [string]$path, $q, $body, [string]$uploadFi
     '/api/modhubinstall' { return Api-ModHubInstall ([string](G $body 'id')) ([bool](G $body 'required')) }
     '/api/modinfo' { return Api-ModInfo ([int](G $q 'id')) }
     '/api/install' { return Api-Install ([int](G $body 'id')) }
+    '/api/loader/match' { return Api-LoaderMatch ([string](G $body 'version')) }
     '/api/cancelwait' {
       $id = [int](G $body 'id')
       for ($i = $State['pending'].Count - 1; $i -ge 0; $i--) { if ([int](G $State['pending'][$i] 'id') -eq $id) { $State['pending'].RemoveAt($i) } }

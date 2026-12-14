@@ -2,7 +2,14 @@ FREEDOM MOD MANAGER - PATCH NOTES
 A mod manager for Dirt Town, made for SLANGER
 ===================================================
 
-v1.8.4 - Packs with mods that hold several mods
+v1.8.4 - Packs with mods that hold several mods, one-click loader match
+- New: when the host uses another version of the mod loader, Compare has a "Use loader x.y.z"
+  button. It puts in exactly the host's version: from the copy FREEDOM kept when it last
+  replaced the loader, from a download already on your PC, or it opens that version's download
+  on Nexus and installs it by itself when the download finishes.
+- New: the copies the mod loader makes of a loader mod's machines (in the game's mods folder)
+  are shown as part of that loader mod ("Adds to the game's mods: ...") instead of as mods of
+  their own. A copy whose loader mod is gone is marked, so you know it can go.
 - Fixed: after installing a friend's pack, Nexus mods made of several parts (like Hired Hands,
   Dwpump or Quarry Gravity Tool) showed VERSION or EXTRA in Compare though they were the same.
   Packs now carry which Nexus mod each folder is, and Compare matches each part on its own.

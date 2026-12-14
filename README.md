@@ -25,7 +25,7 @@
 - **Browse Nexus**: every Dirt Town mod on Nexus Mods, with search and sorting. Press Install and the manager does the rest.
 - **Steam Workshop**: browse Dirt Town Workshop vehicle mods and sites without leaving the manager.
 - **Installed**: every mod you have, from Nexus, the game's own format or the Steam Workshop. Switch mods on and off, see updates, and read why a mod didn't load.
-- **Multiplayer**: the host makes a code, friends paste it and get a list of exactly what to download or switch off to match.
+- **Multiplayer**: the host makes a code, friends paste it and get a list of exactly what to download or switch off to match, including a one-click switch to the host's mod loader version. Or the host packs all their mods (Nexus, Steam Workshop and their own) into one zip that friends install with one click.
 - **Mod Loader**: installs and updates the Dirt Town Mod Loader, and cleans up old copies.
 - **Warnings** when the same mod is installed twice (from Nexus *and* the Workshop).
 
