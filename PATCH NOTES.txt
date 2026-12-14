@@ -2,7 +2,20 @@ FREEDOM MOD MANAGER - PATCH NOTES
 A mod manager for Dirt Town, made for SLANGER
 ===================================================
 
-v1.8.3 - Mod packs for friends fixed (Nexus + Steam Workshop)
+v1.8.4 - Packs with mods that hold several mods
+- Fixed: after installing a friend's pack, Nexus mods made of several parts (like Hired Hands,
+  Dwpump or Quarry Gravity Tool) showed VERSION or EXTRA in Compare though they were the same.
+  Packs now carry which Nexus mod each folder is, and Compare matches each part on its own.
+- Fixed: copies the mod loader makes from a loader mod (in the game's mods folder) no longer
+  show as EXTRA: they come and go with their loader mod. When the loader mod is there and the
+  copy is not made yet, Compare shows AUTO: the loader makes it when the game starts.
+- Fixed: an old copy of the mod loader's files (mods\mod_loader) was packed and installed as if
+  it were a mod. It is now left out.
+- Fixed: a mod linked to the mod loader's Nexus page by mistake no longer sends friends there.
+- Fixed: FREEDOM's mod list failed to load (and Compare said everything was missing) when the
+  game had not started with the mod loader yet.
+
+v1.8.3 -Mod packs for friends fixed (Nexus + Steam Workshop)
 - "Pack mods for friends" now packs EVERY mod you have on: Nexus mods, Steam Workshop mods and
   your own. Your friends install one zip and get exactly your mods.
 - Fixed: Steam Workshop mods in a pack were installed into the mod loader's folder, where the

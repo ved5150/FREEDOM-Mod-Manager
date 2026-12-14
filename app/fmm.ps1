@@ -4,7 +4,7 @@ param([string]$Nxm = '', [switch]$NoWindow)
 
 $ErrorActionPreference = 'Stop'
 $AppName    = "FREEDOM Mod Manager"
-$AppVersion = '1.8.3'
+$AppVersion = '1.8.4'
 $AppDir     = $PSScriptRoot
 $Root       = Split-Path -Parent $AppDir
 $DataDir    = Join-Path $Root 'data'
@@ -355,7 +355,8 @@ function Get-DirSize([string]$path) {
 $script:LoaderLogCache = $null
 function Get-LoaderLog {
   $path = if ($script:GameMods) { Join-Path $script:GameMods 'modloader.log' } else { '' }
-  if (-not $path -or -not (Test-Path -LiteralPath $path)) { return @{ found = $false; byMod = @{}; loaded = @{}; code = @{}; failed = @{}; notices = @(); text = ''; time = $null } }
+  # no log yet (the game has not started with the loader since): the same fields, empty, or the scan of the mods fails
+  if (-not $path -or -not (Test-Path -LiteralPath $path)) { return @{ found = $false; time = $null; text = ''; version = ''; gameVersion = ''; build = ''; branch = ''; steamBuild = ''; byMod = @{}; loaded = @{}; code = @{}; failed = @{}; blocked = @{}; unsupported = $false; trial = @{}; format1 = @{}; notices = (New-Object System.Collections.ArrayList) } }
   $t = (Get-Item -LiteralPath $path).LastWriteTime
   if ($script:LoaderLogCache -and $script:LoaderLogCache.time -eq $t) { return $script:LoaderLogCache }
   $text = ''
@@ -1514,6 +1515,13 @@ function Install-File([string]$file, [int]$nexusId, [string]$nexusVersion, $job)
       $done = New-Object System.Collections.ArrayList
       $notes = New-Object System.Collections.ArrayList
       $skip = @{}
+      # which Nexus mod each folder came from (packs from 1.8.4 on), so versions compare like the host's
+      $packLinks = @{}
+      try {
+        $pj = FromJson ([IO.File]::ReadAllText((Join-Path $root 'fmm-pack.json')))
+        $pitems = G $pj 'items'
+        foreach ($pi in @($pitems)) { $nid = [int](G $pi 'nexusId'); if ($nid -gt 0 -and $nid -ne $LoaderNexusId) { $packLinks[([string](G $pi 'where')) + '|' + (Safe-Name ([string](G $pi 'folder')))] = @{ id = $nid; version = [string](G $pi 'nexusVersion'); file = ''; installed = (Get-Date).ToString('o') } } }
+      } catch { Log "pack list: $($_.Exception.Message)" }
 
       # Steam Workshop mods: workshop\<id> (1.8.3 and later), or game\<id> with the game's installed.stamp (packs from 1.8.2 and before)
       $wsDirs = New-Object System.Collections.ArrayList
@@ -1559,6 +1567,7 @@ function Install-File([string]$file, [int]$nexusId, [string]$nexusVersion, $job)
         New-Item -ItemType Directory -Path $dstDir -Force | Out-Null
         foreach ($it in (Get-ChildItem -LiteralPath $src -Force)) {
           if ($skip.ContainsKey($it.FullName)) { continue }
+          if ($pair[0] -eq 'game' -and (Test-LoaderFiles $it.FullName)) { [void]$notes.Add("Left out $($it.Name): it is an old copy of the mod loader's files, not a mod."); continue }
           $nm = Safe-Name $it.Name
           if (-not $it.PSIsContainer) { $nm = $it.Name }
           if ($pair[0] -eq 'profile' -and $it.PSIsContainer) {
@@ -1574,11 +1583,13 @@ function Install-File([string]$file, [int]$nexusId, [string]$nexusVersion, $job)
             if ($e.core) { continue }
             $same = ($e.folder -ieq $nm)
             if ($pair[0] -eq 'game' -and $e.where -eq 'game') { foreach ($n in $subNames) { if ($e.mods.Contains($n)) { $same = $true } } }
-            if ($same -and (($pair[0] -eq 'profile') -eq ($e.where -eq 'profile'))) { Remove-ToBin $e.path }
+            if ($same -and (($pair[0] -eq 'profile') -eq ($e.where -eq 'profile')) -and (Test-Path -LiteralPath $e.path)) { Remove-ToBin $e.path; [void]$State['links'].Remove($e.key) }
           }
           $dst = Join-Path $dstDir $nm
           if (Test-Path -LiteralPath $dst) { Remove-ToBin $dst }
           if ($it.PSIsContainer) { Copy-Dir $it.FullName $dst } else { Copy-Item -LiteralPath $it.FullName -Destination $dst -Force }
+          $lk = $packLinks[$pair[0] + '|' + $nm]
+          if ($lk) { $State['links'][$(if ($pair[0] -eq 'profile') { 'p:' } else { 'g:' }) + $nm] = $lk; $script:StateDirty = $true }
           [void]$done.Add($nm)
         }
       }
@@ -2019,7 +2030,9 @@ function Api-Share {
   $list = New-Object System.Collections.ArrayList
   foreach ($e in $mods) {
     if ($e.core -or -not $e.enabled -or $e['site']) { continue }
+    if ($e.where -eq 'game' -and (Test-LoaderFiles $e.path)) { continue }   # old loader files, not a mod
     $sid = [int]$e.nexusId; if ($sid -le 0 -and $e.match) { $sid = [int]$e.match.id }
+    if ($sid -eq $LoaderNexusId) { $sid = 0 }   # a mod linked to the loader's page by mistake
     $hm = @{ n = $e.name; i = $sid; v = $(if ($e.nexusVersion) { $e.nexusVersion } else { [string]$e.version }); k = $e.key; w = $(if ($e.where -in @('profile', 'workshop')) { 'p' } else { 'g' }); m = @($e.mods); h = (Get-ContentHash $e.path); x = [int]($sid -le 0) }
     if ($e['workshopItem']) { $hm['ws'] = [string]$e['workshopItem'] }
     if ($e.where -eq 'profile') { $src = Get-LoaderSource $e.path; if ($null -ne $src) { $hm['lc'] = $src } }   # made by the mod loader from a loader mod
@@ -2029,23 +2042,33 @@ function Api-Share {
   return @{ ok = $true; code = (Pack-Code (ToJson $obj)); count = $list.Count; game = "$($llog.gameVersion) $($llog.build)"; loader = $llog.version }
 }
 
-function Find-Local($mods, $hm) {
+# the local mod for one of the host's mods. $used: keys already matched to another of the host's mods
+# (one Nexus download can be two mods: a loader part in <game>\mods and a game part in the profile)
+function Find-Local($mods, $hm, $used) {
+  if (-not $used) { $used = @{} }
   $id = [int](G $hm 'i'); $key = [string](G $hm 'k'); $w = [string](G $hm 'w')
   $names = @(G $hm 'm')
+  $free = @($mods | Where-Object { -not $_.core -and -not $used.ContainsKey($_.key) })
+  $isP = { param($e) $e.where -in @('profile', 'workshop') }
+  $sameSide = @($free | Where-Object { ($w -eq 'p') -eq (& $isP $_) })
+  # same folder on the same side first: the surest match
+  foreach ($e in $sameSide) { if ($e.key -ieq $key) { return $e } }
   if ($id -gt 0) {
-    foreach ($e in $mods) { if (-not $e.core -and $e.nexusId -eq $id) { return $e } }
-    foreach ($e in $mods) { if (-not $e.core -and $e.nexusId -le 0 -and $e.match -and [int]$e.match.id -eq $id) { return $e } }
+    foreach ($set in @($sameSide, $free)) {
+      foreach ($e in $set) { if ($e.nexusId -eq $id) { return $e } }
+      foreach ($e in $set) { if ($e.nexusId -le 0 -and $e.match -and [int]$e.match.id -eq $id) { return $e } }
+    }
   }
   # a Steam Workshop mod: the subscription first, then a copy of it from a friend's pack
   $ws = [string](G $hm 'ws')
   if ($ws) {
-    foreach ($e in $mods) { if ($e.where -eq 'workshop' -and -not $e['site'] -and [string]$e['workshopItem'] -eq $ws) { return $e } }
-    foreach ($e in $mods) { if ($e.where -eq 'profile' -and [string]$e['workshopItem'] -eq $ws) { return $e } }
+    foreach ($e in $free) { if ($e.where -eq 'workshop' -and -not $e['site'] -and [string]$e['workshopItem'] -eq $ws) { return $e } }
+    foreach ($e in $free) { if ($e.where -eq 'profile' -and [string]$e['workshopItem'] -eq $ws) { return $e } }
   }
-  foreach ($e in $mods) { if ($e.key -ieq $key) { return $e } }
-  foreach ($e in $mods) {
-    if ($e.core -or $e['site']) { continue }
-    foreach ($n in $names) { if ($n -and $e.mods.Contains([string]$n) -and (($w -eq 'p') -eq ($e.where -in @('profile', 'workshop')))) { return $e } }
+  foreach ($e in $free) { if ($e.key -ieq $key) { return $e } }
+  foreach ($e in $sameSide) {
+    if ($e['site']) { continue }
+    foreach ($n in $names) { if ($n -and $e.mods.Contains([string]$n)) { return $e } }
   }
   return $null
 }
@@ -2068,15 +2091,22 @@ function Api-Match([string]$code) {
   }
   foreach ($hm in (G $h 'mods')) {
     $id = [int](G $hm 'i')
+    if ($id -eq $LoaderNexusId) {
+      # the loader is checked above; a mod folder with the loader's Nexus number is an old loader copy or a wrong link
+      if ([string](G $hm 'k') -match '(?i)^g:_?mod_loader$') { continue }
+      $id = 0; $hm['i'] = 0
+    }
     if ($id -le 0) { $g = Find-NexusMatch @{ name = [string](G $hm 'n'); mods = @(G $hm 'm') }; if ($g) { $id = [int]$g.id; $hm['i'] = $id } }
-    $e = Find-Local $mods $hm
+    $e = Find-Local $mods $hm $used
     $hv = [string](G $hm 'v')
     $ws = [string](G $hm 'ws'); $lc = G $hm 'lc'
     $it = @{ name = [string](G $hm 'n'); nexusId = $id; hostVersion = $hv; localVersion = ''; key = ''; state = 'ok'; text = 'Same as the host'; strict = ([string](G $hm 'w') -eq 'p'); workshopId = $ws }
     if (-not $e -and $ws) {
       $it.state = 'missing'; $it.text = 'A Steam Workshop mod you are not subscribed to. Subscribe to it in Steam (the game copies it in at its next start), or install the host''s pack.'
     } elseif (-not $e -and $null -ne $lc) {
-      $it.state = 'missing'; $it.text = "The mod loader makes this from the host's loader mod$(if ($lc) { " '$lc'" }). Install that one (it is in this list) and start the game once."
+      $haveSrc = $lc -and @($mods | Where-Object { $_.where -eq 'game' -and $_.enabled -and [string]$_.folder -ieq [string]$lc }).Count -gt 0
+      if ($haveSrc) { $it.state = 'auto'; $it.text = "The mod loader makes this from the loader mod '$lc' when the game starts." }
+      else { $it.state = 'missing'; $it.text = "The mod loader makes this from the host's loader mod$(if ($lc) { " '$lc'" }). Install that one (it is in this list) and start the game once." }
     } elseif (-not $e -and [string](G $hm 'w') -eq 'p') {
       $it.state = 'missing'; $it.text = 'One of the game''s own mods the host has and you do not. The game is meant to bring it along when you join; if it says your game data differs, install the host''s pack.'
     } elseif (-not $e) {
@@ -2101,6 +2131,8 @@ function Api-Match([string]$code) {
   }
   foreach ($e in $mods) {
     if ($e.core -or -not $e.enabled -or $used.ContainsKey($e.key) -or $e['site']) { continue }
+    # a copy the mod loader makes from a loader mod comes and goes with that loader mod
+    if ($e.where -eq 'profile' -and $null -ne (Get-LoaderSource $e.path)) { continue }
     $lv = if ($e.nexusVersion) { $e.nexusVersion } else { [string]$e.version }
     if ($e.where -eq 'workshop') {
       # FREEDOM can not switch a subscription off: Steam owns it
@@ -2113,6 +2145,14 @@ function Api-Match([string]$code) {
   }
   $bad = @($items | Where-Object { $_.state -notin @('ok', 'auto') }).Count + @($top | Where-Object { $_.bad }).Count
   return @{ ok = $true; items = $items; top = $top; problems = $bad; hostCount = @(G $h 'mods').Count; made = [string](G $h 't') }
+}
+
+# an old copy of the mod loader's own files (mods\mod_loader with loader\version.dll): not a mod, never packed or installed from a pack
+function Test-LoaderFiles([string]$path) {
+  if (-not (Test-Path -LiteralPath $path -PathType Container)) { return $false }
+  if ((Split-Path -Leaf $path).TrimStart('_') -ieq 'mod_loader') { return $true }
+  foreach ($c in @($path, (Join-Path $path 'loader'))) { if (Test-Path -LiteralPath (Join-Path $c 'version.dll')) { if (Is-LoaderPackage $c) { return $true } } }
+  return $false
 }
 
 # a zip with forward slashes in its names (ZipFile.CreateFromDirectory on Windows PowerShell 5.1 writes backslashes)
@@ -2141,6 +2181,7 @@ function Api-Pack {
   foreach ($e in $mods) {
     if ($e.core -or -not $e.enabled -or $e['site']) { continue }
     if ($e.where -eq 'profile' -and $null -ne (Get-LoaderSource $e.path)) { continue }
+    if ($e.where -eq 'game' -and (Test-LoaderFiles $e.path)) { continue }   # an old copy of the mod loader itself, not a mod
     [void]$sel.Add($e)
   }
   if ($sel.Count -eq 0) { return @{ ok = $true; message = 'You have no mods on: nothing to pack.' } }
@@ -2161,7 +2202,7 @@ function Api-Pack {
       New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
       if ($e.zip) { Copy-Item -LiteralPath $e.path -Destination $dst -Force } else { Copy-Dir $e.path $dst }
       if ($sub -eq 'workshop') { foreach ($nf in $script:NoiseFiles) { $p = Join-Path $dst $nf; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force } } }
-      [void]$items.Add(@{ name = $e.name; where = $sub; folder = $folder; nexusId = [int]$e.nexusId; workshopId = [string]$e['workshopItem']; modId = [string]$e['modId']; version = [string]$e.version })
+      [void]$items.Add(@{ name = $e.name; where = $sub; folder = $folder; nexusId = [int]$e.nexusId; nexusVersion = [string]$e.nexusVersion; workshopId = [string]$e['workshopItem']; modId = [string]$e['modId']; version = [string]$e.version })
     }
     $names = @($sel | ForEach-Object { $_.name })
     [IO.File]::WriteAllText((Join-Path $work 'fmm-pack.json'), (ToJson @{ v = 2; made = (Get-Date).ToString('o'); by = "$AppName $AppVersion"; mods = $names; items = $items }), $Utf8)
