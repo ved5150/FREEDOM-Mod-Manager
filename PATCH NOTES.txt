@@ -21,6 +21,8 @@ v1.8.0 - Ready for the Dirt Town December 13 update (vehicle mods on the Steam W
   INSTALL opens the mod's ModHub page: press DOWNLOAD there and FREEDOM puts it in your mods folder by
   itself (also when the browser names it "(1)"). Shows Installed or Update for mods you already have.
 - Mods installed from ModHub say "GIANTS ModHub" in INSTALLED.
+- READ ME FIRST.txt updated for the new tabs. FREEDOM now has a download page:
+  https://github.com/ved5150/FREEDOM-Mod-Manager/releases/latest
 
 v1.7.0
 - Installing a new mod loader now removes all its old versions by itself: old mods\mod_loader folders

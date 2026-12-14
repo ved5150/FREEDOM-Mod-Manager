@@ -62,7 +62,9 @@ Farming Simulator 25:
 - Downloads from Nexus are unpacked the right way and get a file name the game accepts.
 - Switching a mod off moves it to a "mods_disabled" folder next to the mods folder.
 - In the game, pick your savegame and switch each mod on in its mod list.
-- Most FS25 mods are on GIANTS ModHub inside the game: those show up in INSTALLED too.
+- MODHUB tab: browse GIANTS ModHub (the official FS25 mod site). Press INSTALL, then DOWNLOAD on
+  the ModHub page that opens: the manager puts the file in your mods folder by itself.
+  Mods you get from ModHub inside the game show up in INSTALLED too.
 - MULTIPLAYER and MOD LOADER are Dirt Town only (FS25 handles multiplayer mods itself).
 
 
@@ -105,14 +107,16 @@ SETTINGS    update checks, folders, text size, optional Nexus API key.
 
 GOOD TO KNOW
 ------------
-- Steam Workshop mods you subscribe to show in INSTALLED too. Switch them on or off on the
-  game's own Mods page, and unsubscribe on Steam to remove them.
+- STEAM WORKSHOP tab: browse Dirt Town Workshop items; SUBSCRIBE IN STEAM opens the item in Steam.
+  Workshop mods you subscribe to show in INSTALLED too. Steam manages those: unsubscribe on
+  Steam to turn one off or remove it.
 - Uninstalled mods go to the Recycle Bin, so nothing is lost by accident.
 - Your mod key bindings (Dirt Town\mod_configs) are kept when you update or uninstall.
 - Switched-off mods get a _ in front of their folder name (the loader skips those).
 - The manager closes by itself a few minutes after you close its window.
   To close it right away: close the black window, or SETTINGS > Close FREEDOM Mod Manager.
-- It runs only on your PC and talks only to Nexus Mods. Nothing about you is sent anywhere.
+- It runs only on your PC and talks only to Nexus Mods, the Steam Workshop and GIANTS ModHub
+  (to list mods). Nothing about you is sent anywhere.
 - Your own settings and the log live in FREEDOM Mod Manager\data.
 
 
