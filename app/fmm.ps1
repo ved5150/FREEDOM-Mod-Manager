@@ -4,7 +4,7 @@ param([string]$Nxm = '', [switch]$NoWindow)
 
 $ErrorActionPreference = 'Stop'
 $AppName    = "FREEDOM Mod Manager"
-$AppVersion = '1.8.2'
+$AppVersion = '1.8.3'
 $AppDir     = $PSScriptRoot
 $Root       = Split-Path -Parent $AppDir
 $DataDir    = Join-Path $Root 'data'
@@ -915,8 +915,26 @@ function Read-Head([string]$file, [int]$max = 4096) {
 function Get-WorkshopItemId([string]$dir) {
   # workshop.toml of a published mod: item = <Steam Workshop id>
   $wt = Join-Path $dir 'workshop.toml'
-  if (-not (Test-Path -LiteralPath $wt)) { return '' }
-  $m = [regex]::Match((Read-Head $wt), '(?m)^\s*item\s*=\s*"?(\d+)"?')
+  if (Test-Path -LiteralPath $wt) {
+    $m = [regex]::Match((Read-Head $wt), '(?m)^\s*item\s*=\s*"?(\d+)"?')
+    if ($m.Success) { return $m.Groups[1].Value }
+  }
+  # a Workshop mod put in place from a friend's pack (FREEDOM writes .fmm-workshop with its id)
+  $fw = Join-Path $dir '.fmm-workshop'
+  if (Test-Path -LiteralPath $fw) { $t = (Read-Head $fw 64).Trim(); if ($t -match '^\d+$') { return $t } }
+  return ''
+}
+
+# files that differ between two copies of the same mod without the mod being different
+$script:NoiseFiles = @('installed.stamp', '.modloader', '.fmm-workshop')
+
+# a profile mod the Dirt Town Mod Loader made from a loader mod's official\ folder (it writes .modloader in it).
+# Returns the loader mod's folder name in <game>\mods, '' when it can not be read, $null when it is no such copy.
+function Get-LoaderSource([string]$dir) {
+  $f = Join-Path $dir '.modloader'
+  if (-not (Test-Path -LiteralPath $f)) { return $null }
+  $first = @((Read-Head $f 2048) -split "`n")[0]
+  $m = [regex]::Match($first, '(?i)[/\\]mods[/\\]([^/\\]+)[/\\]')
   if ($m.Success) { return $m.Groups[1].Value } else { return '' }
 }
 
@@ -1090,6 +1108,9 @@ function Scan-Mods {
       elseif ($wasLoaded) { $e.status = 'ok'; $e.statusText = 'loaded' }
       elseif (-not $llog.found) { $e.status = 'unknown'; $e.statusText = 'the game has not started with the loader yet' }
       else { $e.status = 'unknown'; $e.statusText = 'not seen at the last game start' }
+      if (-not $e.zip -and (Test-Path -LiteralPath (Join-Path $it.FullName 'installed.stamp'))) {
+        $e.status = 'warn'; $e.statusText = 'a Steam Workshop mod in the mod loader''s folder, where the game does not load it (an older FREEDOM put it here from a friend''s pack). Subscribe to it in Steam, or install the pack again: FREEDOM now puts it in the right place.'
+      }
 
       if ($script:ConfDir) { foreach ($nm in $e.mods) { $cf = Join-Path $script:ConfDir ($nm + '.ini'); if (Test-Path -LiteralPath $cf) { [void]$e.configs.Add($nm + '.ini') } } }
       [void]$list.Add($e)
@@ -1489,15 +1510,65 @@ function Install-File([string]$file, [int]$nexusId, [string]$nexusVersion, $job)
     if (Test-Path -LiteralPath (Join-Path $root 'fmm-pack.json')) {
       if (Game-Running) { return @{ ok = $false; deferred = $true; message = 'The host''s mods are put in place when Dirt Town closes.' } }
       $mods = Get-Mods $true
+      if (-not $script:ProfMods) { throw 'The Dirt Town profile folder was not found. Start the game once, then try again.' }
       $done = New-Object System.Collections.ArrayList
+      $notes = New-Object System.Collections.ArrayList
+      $skip = @{}
+
+      # Steam Workshop mods: workshop\<id> (1.8.3 and later), or game\<id> with the game's installed.stamp (packs from 1.8.2 and before)
+      $wsDirs = New-Object System.Collections.ArrayList
+      $wsRoot = Join-Path $root 'workshop'
+      if (Test-Path -LiteralPath $wsRoot) { foreach ($d in (Get-ChildItem -LiteralPath $wsRoot -Directory -Force)) { [void]$wsDirs.Add($d) } }
+      $gRoot = Join-Path $root 'game'
+      if (Test-Path -LiteralPath $gRoot) {
+        foreach ($d in (Get-ChildItem -LiteralPath $gRoot -Directory -Force)) {
+          if ((Test-Path -LiteralPath (Join-Path $d.FullName 'mod.toml')) -and ((Test-Path -LiteralPath (Join-Path $d.FullName 'installed.stamp')) -or $d.Name -match '^\d+$')) { [void]$wsDirs.Add($d); $skip[$d.FullName] = $true }
+        }
+      }
+      $subscribe = New-Object System.Collections.ArrayList
+      foreach ($d in $wsDirs) {
+        $t = Parse-Toml ([IO.File]::ReadAllText((Join-Path $d.FullName 'mod.toml')))
+        $wid = if ($d.Name -match '^\d+$') { $d.Name } else { Get-WorkshopItemId $d.FullName }
+        $mid = if ($t['id']) { [string]$t['id'] } else { $d.Name }
+        $label = if ($t['name']) { [string]$t['name'] } else { $mid }
+        # an old pack put it in the mod loader's folder, where the game does not load it: take it out
+        $wrong = Join-Path $script:GameMods $d.Name
+        if ($script:GameMods -and (Test-Path -LiteralPath (Join-Path $wrong 'installed.stamp'))) { Remove-ToBin $wrong }
+        $sub = $null
+        if ($wid) { $sub = $mods | Where-Object { $_.where -eq 'workshop' -and -not $_['site'] -and [string]$_['workshopItem'] -eq $wid -and $_['steamCopy'] } | Select-Object -First 1 }
+        if ($sub) { [void]$notes.Add("$label is already on through your Steam Workshop subscription."); continue }
+        foreach ($e in $mods) { if ($e.where -eq 'profile' -and (($wid -and [string]$e['workshopItem'] -eq $wid) -or ([string]$e['modId'] -ieq $mid))) { Remove-ToBin $e.path } }
+        $dst = Join-Path $script:ProfMods (Safe-Name $mid)
+        if (Test-Path -LiteralPath $dst) { Remove-ToBin $dst }
+        Copy-Dir $d.FullName $dst
+        $st = Join-Path $dst 'installed.stamp'; if (Test-Path -LiteralPath $st) { Remove-Item -LiteralPath $st -Force }
+        if ($wid) { [IO.File]::WriteAllText((Join-Path $dst '.fmm-workshop'), $wid, $Utf8); [void]$subscribe.Add($label) }
+        [void]$done.Add($label)
+      }
+      if ($subscribe.Count) { [void]$notes.Add('From the Steam Workshop: ' + ($subscribe -join ', ') + '. Subscribing to them in Steam keeps them updated (then uninstall the copy here).') }
+
+      # names of the loader mods there will be, to tell which of the loader's own copies it makes again
+      $loaderMods = @{}
+      foreach ($e in $mods) { if ($e.where -eq 'game') { $loaderMods[[string]$e.folder] = $true } }
+      if (Test-Path -LiteralPath $gRoot) { foreach ($d in (Get-ChildItem -LiteralPath $gRoot -Force)) { if (-not $skip.ContainsKey($d.FullName)) { $loaderMods[$d.Name] = $true } } }
+
       foreach ($pair in @(@('game', $script:GameMods), @('profile', $script:ProfMods))) {
         $src = Join-Path $root $pair[0]; $dstDir = $pair[1]
         if (-not (Test-Path -LiteralPath $src)) { continue }
-        if (-not $dstDir) { throw 'The Dirt Town profile folder was not found. Start the game once, then try again.' }
+        if (-not $dstDir) { throw 'The Dirt Town game folder was not found. Set it in Settings, then try again.' }
         New-Item -ItemType Directory -Path $dstDir -Force | Out-Null
         foreach ($it in (Get-ChildItem -LiteralPath $src -Force)) {
+          if ($skip.ContainsKey($it.FullName)) { continue }
           $nm = Safe-Name $it.Name
           if (-not $it.PSIsContainer) { $nm = $it.Name }
+          if ($pair[0] -eq 'profile' -and $it.PSIsContainer) {
+            # a copy the mod loader made from a loader mod: the loader makes it itself (and turns off a copy without its loader mod)
+            $lsrc = Get-LoaderSource $it.FullName
+            if ($null -ne $lsrc) {
+              if (-not ($lsrc -and $loaderMods.ContainsKey($lsrc))) { [void]$notes.Add("$nm comes from the host's loader mod$(if ($lsrc) { " '$lsrc'" }), which is not in this pack: install it from Nexus and the mod loader adds $nm.") }
+              continue
+            }
+          }
           $subNames = @(); if ($it.PSIsContainer) { $subNames = @(Find-ModDirs $it.FullName | ForEach-Object { Split-Path -Leaf $_ }) }
           foreach ($e in $mods) {
             if ($e.core) { continue }
@@ -1512,7 +1583,9 @@ function Install-File([string]$file, [int]$nexusId, [string]$nexusVersion, $job)
         }
       }
       $script:Mods = $null
-      return @{ ok = $true; message = 'Installed the host''s mods: ' + ($done -join ', ') + '.' }
+      $msg = if ($done.Count) { 'Installed the host''s mods: ' + ($done -join ', ') + '.' } else { 'Nothing new to install from the host''s pack.' }
+      if ($notes.Count) { $msg += ' ' + ($notes -join ' ') }
+      return @{ ok = $true; message = $msg }
     }
 
     # the mod loader itself
@@ -1898,7 +1971,7 @@ function Get-ContentHash([string]$path) {
     $files = New-Object System.Collections.ArrayList
     if ($it.PSIsContainer) {
       $base = $it.FullName.TrimEnd('\') + '\'
-      foreach ($f in (Get-ChildItem -LiteralPath $path -Recurse -File -Force -ErrorAction SilentlyContinue)) { [void]$files.Add(@{ rel = $f.FullName.Substring($base.Length).Replace('\', '/').ToLowerInvariant(); full = $f.FullName; len = $f.Length; t = $f.LastWriteTimeUtc.Ticks }) }
+      foreach ($f in (Get-ChildItem -LiteralPath $path -Recurse -File -Force -ErrorAction SilentlyContinue)) { if ($f.Name -in $script:NoiseFiles -and $f.DirectoryName.TrimEnd('\') -eq $it.FullName.TrimEnd('\')) { continue }; [void]$files.Add(@{ rel = $f.FullName.Substring($base.Length).Replace('\', '/').ToLowerInvariant(); full = $f.FullName; len = $f.Length; t = $f.LastWriteTimeUtc.Ticks }) }
     } else { [void]$files.Add(@{ rel = $it.Name.ToLowerInvariant(); full = $it.FullName; len = $it.Length; t = $it.LastWriteTimeUtc.Ticks }) }
     $sorted = @($files | Sort-Object { $_.rel })
     $key = $path + '|' + (($sorted | ForEach-Object { "$($_.rel):$($_.len):$($_.t)" }) -join '|')
@@ -1947,7 +2020,10 @@ function Api-Share {
   foreach ($e in $mods) {
     if ($e.core -or -not $e.enabled -or $e['site']) { continue }
     $sid = [int]$e.nexusId; if ($sid -le 0 -and $e.match) { $sid = [int]$e.match.id }
-    [void]$list.Add(@{ n = $e.name; i = $sid; v = $(if ($e.nexusVersion) { $e.nexusVersion } else { [string]$e.version }); k = $e.key; w = $(if ($e.where -in @('profile', 'workshop')) { 'p' } else { 'g' }); m = @($e.mods); h = (Get-ContentHash $e.path); x = [int]($sid -le 0) })
+    $hm = @{ n = $e.name; i = $sid; v = $(if ($e.nexusVersion) { $e.nexusVersion } else { [string]$e.version }); k = $e.key; w = $(if ($e.where -in @('profile', 'workshop')) { 'p' } else { 'g' }); m = @($e.mods); h = (Get-ContentHash $e.path); x = [int]($sid -le 0) }
+    if ($e['workshopItem']) { $hm['ws'] = [string]$e['workshopItem'] }
+    if ($e.where -eq 'profile') { $src = Get-LoaderSource $e.path; if ($null -ne $src) { $hm['lc'] = $src } }   # made by the mod loader from a loader mod
+    [void]$list.Add($hm)
   }
   $obj = @{ a = $AppVersion; g = $llog.build; gv = $llog.gameVersion; l = $llog.version; t = (Get-Date).ToString('yyyy-MM-dd HH:mm'); mods = $list }
   return @{ ok = $true; code = (Pack-Code (ToJson $obj)); count = $list.Count; game = "$($llog.gameVersion) $($llog.build)"; loader = $llog.version }
@@ -1960,10 +2036,16 @@ function Find-Local($mods, $hm) {
     foreach ($e in $mods) { if (-not $e.core -and $e.nexusId -eq $id) { return $e } }
     foreach ($e in $mods) { if (-not $e.core -and $e.nexusId -le 0 -and $e.match -and [int]$e.match.id -eq $id) { return $e } }
   }
+  # a Steam Workshop mod: the subscription first, then a copy of it from a friend's pack
+  $ws = [string](G $hm 'ws')
+  if ($ws) {
+    foreach ($e in $mods) { if ($e.where -eq 'workshop' -and -not $e['site'] -and [string]$e['workshopItem'] -eq $ws) { return $e } }
+    foreach ($e in $mods) { if ($e.where -eq 'profile' -and [string]$e['workshopItem'] -eq $ws) { return $e } }
+  }
   foreach ($e in $mods) { if ($e.key -ieq $key) { return $e } }
   foreach ($e in $mods) {
-    if ($e.core) { continue }
-    foreach ($n in $names) { if ($n -and $e.mods.Contains([string]$n) -and (($w -eq 'p') -eq ($e.where -eq 'profile'))) { return $e } }
+    if ($e.core -or $e['site']) { continue }
+    foreach ($n in $names) { if ($n -and $e.mods.Contains([string]$n) -and (($w -eq 'p') -eq ($e.where -in @('profile', 'workshop')))) { return $e } }
   }
   return $null
 }
@@ -1989,9 +2071,14 @@ function Api-Match([string]$code) {
     if ($id -le 0) { $g = Find-NexusMatch @{ name = [string](G $hm 'n'); mods = @(G $hm 'm') }; if ($g) { $id = [int]$g.id; $hm['i'] = $id } }
     $e = Find-Local $mods $hm
     $hv = [string](G $hm 'v')
-    $it = @{ name = [string](G $hm 'n'); nexusId = $id; hostVersion = $hv; localVersion = ''; key = ''; state = 'ok'; text = 'Same as the host'; strict = ([string](G $hm 'w') -eq 'p') }
-    if (-not $e -and [string](G $hm 'w') -eq 'p') {
-      $it.state = 'auto'; $it.text = 'The game brings this along when you join (it downloads the host''s own-format mods for that session).'
+    $ws = [string](G $hm 'ws'); $lc = G $hm 'lc'
+    $it = @{ name = [string](G $hm 'n'); nexusId = $id; hostVersion = $hv; localVersion = ''; key = ''; state = 'ok'; text = 'Same as the host'; strict = ([string](G $hm 'w') -eq 'p'); workshopId = $ws }
+    if (-not $e -and $ws) {
+      $it.state = 'missing'; $it.text = 'A Steam Workshop mod you are not subscribed to. Subscribe to it in Steam (the game copies it in at its next start), or install the host''s pack.'
+    } elseif (-not $e -and $null -ne $lc) {
+      $it.state = 'missing'; $it.text = "The mod loader makes this from the host's loader mod$(if ($lc) { " '$lc'" }). Install that one (it is in this list) and start the game once."
+    } elseif (-not $e -and [string](G $hm 'w') -eq 'p') {
+      $it.state = 'missing'; $it.text = 'One of the game''s own mods the host has and you do not. The game is meant to bring it along when you join; if it says your game data differs, install the host''s pack.'
     } elseif (-not $e) {
       $it.state = 'missing'
       $it.text = if ($id -gt 0) { "You do not have it. Install version $hv from Nexus." } else { 'You do not have it, and it is not on Nexus: ask the host to press ''Pack mods for friends'' and send you the zip, then press Install the host''s pack.' }
@@ -2013,38 +2100,79 @@ function Api-Match([string]$code) {
     [void]$items.Add($it)
   }
   foreach ($e in $mods) {
-    if ($e.core -or -not $e.enabled -or $used.ContainsKey($e.key) -or $e.where -eq 'workshop') { continue }
-    [void]$items.Add(@{ name = $e.name; nexusId = $e.nexusId; hostVersion = ''; localVersion = $(if ($e.nexusVersion) { $e.nexusVersion } else { [string]$e.version }); key = $e.key; state = 'extra'; strict = ($e.where -eq 'profile')
+    if ($e.core -or -not $e.enabled -or $used.ContainsKey($e.key) -or $e['site']) { continue }
+    $lv = if ($e.nexusVersion) { $e.nexusVersion } else { [string]$e.version }
+    if ($e.where -eq 'workshop') {
+      # FREEDOM can not switch a subscription off: Steam owns it
+      [void]$items.Add(@{ name = $e.name; nexusId = 0; hostVersion = ''; localVersion = $lv; key = ''; state = 'extra'; strict = $true; workshopId = [string]$e['workshopItem']
+          text = 'The host is not subscribed to this Steam Workshop mod. Unsubscribe in Steam to play exactly like the host (or ask the host to subscribe).' })
+      continue
+    }
+    [void]$items.Add(@{ name = $e.name; nexusId = $e.nexusId; hostVersion = ''; localVersion = $lv; key = $e.key; state = 'extra'; strict = ($e.where -eq 'profile')
         text = 'The host does not have it. Switch it off to play exactly like the host.' })
   }
   $bad = @($items | Where-Object { $_.state -notin @('ok', 'auto') }).Count + @($top | Where-Object { $_.bad }).Count
   return @{ ok = $true; items = $items; top = $top; problems = $bad; hostCount = @(G $h 'mods').Count; made = [string](G $h 't') }
 }
 
+# a zip with forward slashes in its names (ZipFile.CreateFromDirectory on Windows PowerShell 5.1 writes backslashes)
+function New-ZipFromDir([string]$dir, [string]$out) {
+  $base = (Get-Item -LiteralPath $dir).FullName.TrimEnd('\') + '\'
+  $fs = New-Object IO.FileStream($out, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite)
+  try {
+    $zip = New-Object IO.Compression.ZipArchive($fs, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+      foreach ($f in (Get-ChildItem -LiteralPath $dir -Recurse -File -Force)) {
+        $rel = $f.FullName.Substring($base.Length).Replace('\', '/')
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $rel, [IO.Compression.CompressionLevel]::Optimal)
+      }
+    } finally { $zip.Dispose() }
+  } finally { $fs.Dispose() }
+}
+
+# pack layout (fmm-pack.json v 2):
+#   game\<folder>       mods for the Dirt Town Mod Loader  -> <game>\mods
+#   profile\<folder>    the game's own mods                -> <profile>\mods
+#   workshop\<item id>  Steam Workshop mods (without the game's installed.stamp) -> <profile>\mods\<mod id>
+# Copies the loader makes from a loader mod's official\ folder are left out: the loader makes them again from the loader mod.
 function Api-Pack {
   $mods = Get-Mods $true
-  $sel = @($mods | Where-Object { -not $_.core -and $_.enabled -and $_.nexusId -le 0 })
-  if ($sel.Count -eq 0) { return @{ ok = $true; message = 'All the mods you have on come from Nexus: your friends download them there, nothing to pack.' } }
+  $sel = New-Object System.Collections.ArrayList
+  foreach ($e in $mods) {
+    if ($e.core -or -not $e.enabled -or $e['site']) { continue }
+    if ($e.where -eq 'profile' -and $null -ne (Get-LoaderSource $e.path)) { continue }
+    [void]$sel.Add($e)
+  }
+  if ($sel.Count -eq 0) { return @{ ok = $true; message = 'You have no mods on: nothing to pack.' } }
   if (-not $script:DlDir -or -not (Test-Path -LiteralPath $script:DlDir)) { throw 'Your Downloads folder was not found.' }
   $work = Join-Path $DataDir ('work\pack-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
   try {
     New-Item -ItemType Directory -Path $work -Force | Out-Null
+    $items = New-Object System.Collections.ArrayList
+    $nWs = 0; $nNx = 0
     foreach ($e in $sel) {
-      $sub = if ($e.where -eq 'profile') { 'profile' } else { 'game' }
-      $dst = Join-Path (Join-Path $work $sub) $e.folder
+      if ($e.where -eq 'workshop') {
+        $sub = 'workshop'; $folder = [string]$e['workshopItem']; $nWs++
+      } else {
+        $sub = if ($e.where -eq 'profile') { 'profile' } else { 'game' }; $folder = $e.folder
+      }
+      if ($e.nexusId -gt 0) { $nNx++ }
+      $dst = Join-Path (Join-Path $work $sub) $folder
       New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
       if ($e.zip) { Copy-Item -LiteralPath $e.path -Destination $dst -Force } else { Copy-Dir $e.path $dst }
+      if ($sub -eq 'workshop') { foreach ($nf in $script:NoiseFiles) { $p = Join-Path $dst $nf; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force } } }
+      [void]$items.Add(@{ name = $e.name; where = $sub; folder = $folder; nexusId = [int]$e.nexusId; workshopId = [string]$e['workshopItem']; modId = [string]$e['modId']; version = [string]$e.version })
     }
     $names = @($sel | ForEach-Object { $_.name })
-    [IO.File]::WriteAllText((Join-Path $work 'fmm-pack.json'), (ToJson @{ made = (Get-Date).ToString('o'); by = $AppName; mods = $names }), $Utf8)
-    [IO.File]::WriteAllText((Join-Path $work 'HOW TO INSTALL.txt'), "Mods shared from a friend's Dirt Town.`r`nIn FREEDOM Mod Manager: MULTIPLAYER > paste the host's code > Compare > press 'Install the host's pack' and pick this file.`r`nOr: INSTALLED > Install from file. Or drop this zip on the manager's window.`r`n", $Utf8)
+    [IO.File]::WriteAllText((Join-Path $work 'fmm-pack.json'), (ToJson @{ v = 2; made = (Get-Date).ToString('o'); by = "$AppName $AppVersion"; mods = $names; items = $items }), $Utf8)
+    [IO.File]::WriteAllText((Join-Path $work 'HOW TO INSTALL.txt'), "Mods shared from a friend's Dirt Town.`r`nIn FREEDOM Mod Manager $AppVersion or newer: MULTIPLAYER > paste the host's code > Compare > press 'Install the host's pack' and pick this file.`r`nOr: INSTALLED > Install from file. Or drop this zip on the manager's window.`r`nSteam Workshop mods are in it too (folder workshop): subscribing to them in Steam works as well, and keeps them updated.`r`n", $Utf8)
     $out = Join-Path $script:DlDir ('Dirt Town mods from a friend ' + (Get-Date).ToString('yyyy-MM-dd HHmm') + '.zip')
     if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Force }
-    [IO.Compression.ZipFile]::CreateFromDirectory($work, $out, [IO.Compression.CompressionLevel]::Optimal, $false)
+    New-ZipFromDir $work $out
     $size = (Get-Item -LiteralPath $out).Length
     Open-Path $out $true
     $mb = [Math]::Round($size / 1MB, 1)
-    $msg = "Packed $($names.Count) mod(s) ($($names -join ', ')) into your Downloads folder: $mb MB. Send that zip to your friends."
+    $msg = "Packed $($names.Count) mod(s) ($nNx from Nexus, $nWs from the Steam Workshop): $($names -join ', '). It is in your Downloads folder: $mb MB. Send that zip to your friends."
     if ($size -gt 10MB) { $msg += ' It is bigger than Discord''s free upload limit (10 MB): use Google Drive, OneDrive or similar to send it.' }
     return @{ ok = $true; message = $msg; file = $out }
   } finally { try { Remove-Item -LiteralPath $work -Recurse -Force } catch {} }

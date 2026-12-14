@@ -350,7 +350,7 @@ footer{flex:none;display:flex;align-items:center;gap:14px;padding:10px 22px;back
         <div class="sec" style="flex:1;min-width:340px"><h3>Share my mods (host)</h3>
           <p>Makes a code with the mods you have switched on, their versions and a fingerprint of their files. Send it to your friends (Discord, text...).</p>
           <div class="btns"><button class="btn y" id="mkcode">Make my code</button><button class="btn" id="cpcode" disabled>Copy code</button><button class="btn" id="packmods">Pack mods for friends</button></div>
-          <div class="note">Pack mods for friends puts the mods you have on that are <b>not</b> on Nexus (like ones you made) into one zip in your Downloads folder, to send to your friends. Mods from Nexus they download themselves. Only share mods you are allowed to share.</div>
+          <div class="note">Pack mods for friends puts <b>every</b> mod you have on (from Nexus, from the Steam Workshop and ones you made) into one zip in your Downloads folder, to send to your friends: they install it with one click and get exactly your mods. Only share mods you are allowed to share.</div>
           <div class="note" id="codeinfo"></div>
           <textarea id="mycode" readonly style="width:100%;height:110px;margin-top:8px;background:var(--bg2);color:var(--text);border:1px solid var(--line2);border-radius:5px;font-family:var(--mono);font-size:.74rem;padding:8px;resize:vertical;display:none"></textarea>
         </div>
@@ -1203,12 +1203,13 @@ async function compareCode(){
     ${items.map(i => {
       let b = "";
       if ((i.state === "missing" || i.state === "version" || i.state === "files") && i.nexusId > 0) b = `<button class="btn y" data-install="${i.nexusId}">${i.state === "missing" ? "Download" : i.state === "files" ? "Reinstall" : "Update"}</button>`;
-      if (i.state === "missing" && !(i.nexusId > 0)) b = `<button class="btn y" data-hostpack="1">Install the host's pack...</button>`;
+      if (i.state === "missing" && !(i.nexusId > 0)) b = i.workshopId ? `<button class="btn y" data-wsopen="${esc(i.workshopId)}">Subscribe in Steam</button>` : `<button class="btn y" data-hostpack="1">Install the host's pack...</button>`;
+      if (i.state === "extra" && !i.key && i.workshopId) b = `<button class="btn" data-wsopen="${esc(i.workshopId)}">Open in Steam</button>`;
       if (i.state === "off" && i.key) b = `<button class="btn" data-toggle="${esc(i.key)}">Switch on</button>`;
       if (i.state === "extra" && i.key) b = `<button class="btn" data-toggle="${esc(i.key)}">Switch off</button>`;
       return `<div class="irow" style="cursor:default"><div style="width:96px;flex:none" class="${cls[i.state]}"><b style="font-family:var(--head);font-size:.8rem;letter-spacing:.05em">${lbl[i.state]}</b></div>
         <div style="min-width:0;flex:1"><div class="iname">${esc(i.name)}<small>${i.hostVersion ? "host v" + esc(i.hostVersion) : ""}${i.localVersion ? "  ·  you v" + esc(i.localVersion) : ""}</small></div><div class="istat ${i.state === "ok" ? "s-unknown" : cls[i.state]}">${esc(i.text)}</div></div>${b}</div>`; }).join("")}
-    <p class="note">After installing or updating, press Compare again. Mods that are not on Nexus (like ones you made yourself) have to be copied from the host.</p></div>`;
+    <p class="note">After installing or updating, press Compare again. The quickest way to get everything at once: the host presses Pack mods for friends and sends you the zip (it holds their Nexus and Steam Workshop mods too).</p></div>`;
 }
 $("#compare").addEventListener("click", compareCode);
 $("#packmods").addEventListener("click", async () => { toast("Packing your mods..."); await act("/api/pack", {}); });

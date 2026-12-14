@@ -2,6 +2,21 @@ FREEDOM MOD MANAGER - PATCH NOTES
 A mod manager for Dirt Town, made for SLANGER
 ===================================================
 
+v1.8.3 - Mod packs for friends fixed (Nexus + Steam Workshop)
+- "Pack mods for friends" now packs EVERY mod you have on: Nexus mods, Steam Workshop mods and
+  your own. Your friends install one zip and get exactly your mods.
+- Fixed: Steam Workshop mods in a pack were installed into the mod loader's folder, where the
+  game does not load them ("your game data differs from the host's"). They now go into the
+  game's own mods folder. Installing an old pack again with 1.8.3 moves them to the right place.
+- Fixed: a pack could hold copies the mod loader makes of a loader mod (like MJ DL50) without the
+  loader mod itself, so the loader turned them off. Packs now hold the loader mod instead.
+- Fixed: Steam Workshop mods always showed FILES DIFFER in Compare (the game's own install
+  stamp was counted). Compare now finds Workshop mods properly, shows a Subscribe in Steam
+  button for ones you are missing, and lists Workshop mods the host does not have.
+- Mods the game should bring along when you join now count as missing until you have them:
+  that download did not always happen.
+- Pack zips open in any unzip tool (they used backslashes in their file names).
+
 v1.8.2 - One-click updates
 - The green UPDATE button now updates FREEDOM by itself: one click downloads the new version,
   checks it is the real file from the FREEDOM download page, closes, puts it in place and opens
