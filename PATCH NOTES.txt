@@ -2,7 +2,12 @@ FREEDOM MOD MANAGER - PATCH NOTES
 A mod manager for Dirt Town, made for SLANGER
 ===================================================
 
-v1.8.4 - Packs with mods that hold several mods, one-click loader match
+v1.8.5 - No double Workshop mods from packs
+- Fixed: installing a friend's pack when you are subscribed to one of its Steam Workshop mods
+  left the copy from an earlier pack in place, so the game got that mod twice. That copy now
+  goes to the Recycle Bin.
+
+v1.8.4 -Packs with mods that hold several mods, one-click loader match
 - New: when the host uses another version of the mod loader, Compare has a "Use loader x.y.z"
   button. It puts in exactly the host's version: from the copy FREEDOM kept when it last
   replaced the loader, from a download already on your PC, or it opens that version's download

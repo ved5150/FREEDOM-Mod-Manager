@@ -4,7 +4,7 @@ param([string]$Nxm = '', [switch]$NoWindow)
 
 $ErrorActionPreference = 'Stop'
 $AppName    = "FREEDOM Mod Manager"
-$AppVersion = '1.8.4'
+$AppVersion = '1.8.5'
 $AppDir     = $PSScriptRoot
 $Root       = Split-Path -Parent $AppDir
 $DataDir    = Join-Path $Root 'data'
@@ -1562,7 +1562,13 @@ function Install-File([string]$file, [int]$nexusId, [string]$nexusVersion, $job)
         if ($script:GameMods -and (Test-Path -LiteralPath (Join-Path $wrong 'installed.stamp'))) { Remove-ToBin $wrong }
         $sub = $null
         if ($wid) { $sub = $mods | Where-Object { $_.where -eq 'workshop' -and -not $_['site'] -and [string]$_['workshopItem'] -eq $wid -and $_['steamCopy'] } | Select-Object -First 1 }
-        if ($sub) { [void]$notes.Add("$label is already on through your Steam Workshop subscription."); continue }
+        if ($sub) {
+          # subscribed: a copy from an earlier pack would give the game the same mod twice
+          $old = @($mods | Where-Object { $_.where -eq 'profile' -and [string]$_['workshopItem'] -eq $wid })
+          foreach ($o in $old) { if (Test-Path -LiteralPath $o.path) { Remove-ToBin $o.path } }
+          [void]$notes.Add("$label is already on through your Steam Workshop subscription$(if ($old.Count) { ' (the copy from an earlier pack went to the Recycle Bin)' }).")
+          continue
+        }
         foreach ($e in $mods) { if ($e.where -eq 'profile' -and (($wid -and [string]$e['workshopItem'] -eq $wid) -or ([string]$e['modId'] -ieq $mid))) { Remove-ToBin $e.path } }
         $dst = Join-Path $script:ProfMods (Safe-Name $mid)
         if (Test-Path -LiteralPath $dst) { Remove-ToBin $dst }
