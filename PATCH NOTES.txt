@@ -3,6 +3,10 @@ A mod manager for Dirt Town, made for SLANGER
 ===================================================
 
 v1.8.0 - Ready for the Dirt Town December 13 update (vehicle mods on the Steam Workshop)
+- New STEAM WORKSHOP tab: browse every Dirt Town Workshop item without leaving FREEDOM. Search, sort
+  (trending, most subscribed, newest, recently updated), filter vehicle mods or sites, load more pages.
+  SUBSCRIBE IN STEAM opens the item in Steam: click Subscribe there and it shows up by itself.
+  Items you have show SUBSCRIBED, and mods you already have from Nexus say so (no double copies).
 - Steam Workshop vehicle mods show in INSTALLED again, read from the copy the game really loads
   (AppData\Roaming\Dirt Town\<id>\workshop-mods). Shows loaded, new, updated on Steam or not loaded.
 - Steam Workshop sites show in INSTALLED too, as "Steam Workshop site".

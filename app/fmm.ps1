@@ -457,16 +457,16 @@ $script:Catalog = $null; $script:CatalogTime = [datetime]::MinValue; $script:Cat
 $CatalogFile = Join-Path $DataDir 'nexus_cache.json'   # replaced per game by Select-Game
 $script:CatalogById = @{}
 
-function Invoke-Http([string]$method, [string]$url, [string]$body, $headers, [int]$timeout = 20000) {
+function Invoke-Http([string]$method, [string]$url, [string]$body, $headers, [int]$timeout = 20000, [string]$contentType = 'application/json', [string]$accept = 'application/json') {
   $req = [Net.HttpWebRequest]::Create($url)
   $req.Method = $method
   $req.UserAgent = "FreedomsModManager/$AppVersion (Dirt Town mod manager)"
   $req.Timeout = $timeout; $req.ReadWriteTimeout = $timeout
-  $req.Accept = 'application/json'
+  $req.Accept = $accept
   $req.AutomaticDecompression = [Net.DecompressionMethods]::GZip -bor [Net.DecompressionMethods]::Deflate
   if ($headers) { foreach ($k in $headers.Keys) { $req.Headers[$k] = [string]$headers[$k] } }
   if ($body) {
-    $b = $Utf8.GetBytes($body); $req.ContentType = 'application/json'; $req.ContentLength = $b.Length
+    $b = $Utf8.GetBytes($body); $req.ContentType = $contentType; $req.ContentLength = $b.Length
     $s = $req.GetRequestStream(); $s.Write($b, 0, $b.Length); $s.Close()
   }
   try { $resp = $req.GetResponse() }
@@ -615,6 +615,85 @@ function Find-NexusMatch($entry) {
     if ($okHit -and $score -ge 0.75 -and $score -gt $bestScore) { $best = $n; $bestScore = $score }
   }
   return $best
+}
+
+# ------------------------------------------------------------------ Steam Workshop (browse only)
+# No Steam key needed: the Workshop's browse page gives the item ids of a page (and the authors' names),
+# GetPublishedFileDetails gives the rest. Subscribing happens in Steam itself (one click on the item's page).
+$script:WsCache = @{}
+$WsSorts = @{ trend = 'trend'; subscribers = 'totaluniquesubscribers'; recent = 'mostrecent'; updated = 'lastupdated' }
+
+function Clean-BBCode([string]$t) {
+  if (-not $t) { return '' }
+  $t = [regex]::Replace($t, '\[url=[^\]]*\](.*?)\[/url\]', '$1', 'IgnoreCase, Singleline')
+  $t = [regex]::Replace($t, '\[img\].*?\[/img\]', '', 'IgnoreCase, Singleline')
+  $t = [regex]::Replace($t, '\[/?[a-z0-9*]+(=[^\]]*)?\]', '', 'IgnoreCase')
+  $t = [regex]::Replace($t, '[ \t]+', ' ')
+  $t = [regex]::Replace($t, '(\r?\n\s*){3,}', "`n`n")
+  return $t.Trim()
+}
+
+function From-Unix($s) { try { return ([DateTimeOffset]::FromUnixTimeSeconds([long]$s)).UtcDateTime.ToString('o') } catch { return '' } }
+
+function Api-Workshop($q) {
+  if ($script:Cur.kind -ne 'dirttown') { return @{ ok = $false; error = 'The Steam Workshop tab is for Dirt Town.'; items = @() } }
+  $text = ([string](G $q 'q')).Trim()
+  $sort = [string](G $q 'sort'); if (-not $WsSorts.ContainsKey($sort)) { $sort = 'trend' }
+  $type = [string](G $q 'type'); if ($type -notin @('all', 'mods', 'sites')) { $type = 'all' }
+  $page = 1; [void][int]::TryParse([string](G $q 'p'), [ref]$page); if ($page -lt 1) { $page = 1 }
+  $bs = if ($text) { 'textsearch' } else { $WsSorts[$sort] }
+  $url = "https://steamcommunity.com/workshop/browse/?appid=$SteamAppId&section=readytouseitems&days=-1&browsesort=$bs&actualsort=$bs&p=$page"
+  if ($text) { $url += '&searchtext=' + [Uri]::EscapeDataString($text) }
+  if ($type -eq 'mods') { $url += '&requiredtags%5B%5D=Vehicle+mod' } elseif ($type -eq 'sites') { $url += '&excludedtags%5B%5D=Vehicle+mod' }
+
+  $hit = $script:WsCache[$url]
+  if ($hit -and (G $q 'refresh') -ne '1' -and ((Get-Date) - $hit.time).TotalMinutes -lt 10) { return $hit.result }
+
+  try { $html = Invoke-Http 'GET' $url $null $null 20000 'application/json' 'text/html' }
+  catch { Log "workshop browse: $($_.Exception.Message)"; return @{ ok = $false; error = "Could not reach the Steam Workshop: $($_.Exception.Message)"; items = @() } }
+  $ids = New-Object System.Collections.ArrayList
+  foreach ($m in [regex]::Matches($html, 'sharedfiles/filedetails/\?id=(\d+)')) { if (-not $ids.Contains($m.Groups[1].Value)) { [void]$ids.Add($m.Groups[1].Value) } }
+  $pages = 0; $mp = [regex]::Match($html, 'total_pages\\?":(\d+)'); if ($mp.Success) { $pages = [int]$mp.Groups[1].Value }
+  $total = 0; $mt = [regex]::Match($html, 'total_count\\?":(\d+)'); if ($mt.Success) { $total = [int]$mt.Groups[1].Value }
+  $names = @{}
+  # creator_player_link_details: {"public_data":{"steamid":"...", ... "persona_name":"..."}} (escaped inside the page's script)
+  foreach ($m in [regex]::Matches($html, 'steamid\\?":\\?"(\d+)\\?"[\s\S]{0,700}?persona_name\\?":\\?"((?:[^"\\]|\\+u[0-9a-fA-F]{4})*)\\?"')) {
+    $nm = $m.Groups[2].Value -replace '\\+u([0-9a-fA-F]{4})', '\u$1'
+    try { $nm = [regex]::Unescape($nm) } catch {}
+    if (-not $names.ContainsKey($m.Groups[1].Value)) { $names[$m.Groups[1].Value] = $nm }
+  }
+
+  $items = New-Object System.Collections.ArrayList
+  if ($ids.Count) {
+    $form = "itemcount=$($ids.Count)"
+    for ($i = 0; $i -lt $ids.Count; $i++) { $form += "&publishedfileids%5B$i%5D=$($ids[$i])" }
+    try { $res = FromJson (Invoke-Http 'POST' 'https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/' $form $null 20000 'application/x-www-form-urlencoded') }
+    catch { Log "workshop details: $($_.Exception.Message)"; return @{ ok = $false; error = "Could not get the Workshop item details from Steam: $($_.Exception.Message)"; items = @() } }
+    $byId = @{}
+    $details = G (G $res 'response') 'publishedfiledetails'
+    foreach ($d in $details) { $byId[[string](G $d 'publishedfileid')] = $d }
+    foreach ($id in $ids) {
+      $d = $byId[$id]; if (-not $d -or [int](G $d 'result') -ne 1) { continue }
+      $tags = New-Object System.Collections.ArrayList
+      $dtags = G $d 'tags'
+      foreach ($t in $dtags) { $tv = [string](G $t 'tag'); if ($tv) { [void]$tags.Add($tv) } }
+      $creator = [string](G $d 'creator')
+      $desc = Clean-BBCode ([string](G $d 'description'))
+      [void]$items.Add(@{
+        id = $id; name = [string](G $d 'title'); author = $(if ($names.ContainsKey($creator)) { $names[$creator] } else { '' })
+        subs = [long](G $d 'subscriptions'); favs = [long](G $d 'favorited'); size = [long](G $d 'file_size')
+        created = (From-Unix (G $d 'time_created')); updated = (From-Unix (G $d 'time_updated'))
+        thumb = [string](G $d 'preview_url'); tags = $tags
+        kind = $(if ($tags -contains 'Vehicle mod') { 'mod' } else { 'site' })
+        summary = $(if ($desc.Length -gt 220) { $desc.Substring(0, 220).TrimEnd() + '...' } else { $desc })
+        description = $(if ($desc.Length -gt 4000) { $desc.Substring(0, 4000) + '...' } else { $desc })
+      })
+    }
+  }
+  $result = @{ ok = $true; items = $items; page = $page; pages = $pages; total = $total; error = '' }
+  $script:WsCache[$url] = @{ time = Get-Date; result = $result }
+  if ($script:WsCache.Count -gt 60) { $script:WsCache = @{} }
+  return $result
 }
 
 # ------------------------------------------------------------------ the installed mods
@@ -2123,6 +2202,7 @@ function Handle-Api([string]$method, [string]$path, $q, $body, [string]$uploadFi
       if ((G $q 'refresh') -eq '1') { Refresh-Catalog $true } else { Refresh-Catalog $false }
       return @{ ok = [bool]$script:Catalog; mods = (Catalog-View); error = $script:CatalogError; time = $script:CatalogTime.ToString('o') }
     }
+    '/api/workshop' { return Api-Workshop $q }
     '/api/modinfo' { return Api-ModInfo ([int](G $q 'id')) }
     '/api/install' { return Api-Install ([int](G $body 'id')) }
     '/api/cancelwait' {

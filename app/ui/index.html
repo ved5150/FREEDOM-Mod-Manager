@@ -185,6 +185,7 @@ footer{flex:none;display:flex;align-items:center;gap:14px;padding:10px 22px;back
 </header>
 <nav id="nav">
   <button data-v="browse" class="on">Browse Nexus</button>
+  <button data-v="workshop">Steam Workshop</button>
   <button data-v="installed">Installed <span class="badge" id="b-inst">0</span></button>
   <button data-v="downloads">Downloads <span class="badge" id="b-dl">0</span></button>
   <button data-v="multi">Multiplayer</button>
@@ -214,6 +215,29 @@ footer{flex:none;display:flex;align-items:center;gap:14px;padding:10px 22px;back
     <div class="split">
       <div class="list" id="blist"><div class="empty">Loading the mods on Nexus...</div></div>
       <div class="side" id="bside"></div>
+    </div>
+  </section>
+
+  <!-- STEAM WORKSHOP -->
+  <section class="view" id="v-workshop">
+    <div class="toolbar">
+      <input type="search" id="wq" placeholder="Search the Dirt Town Workshop..." style="width:300px">
+      <select id="wsort">
+        <option value="trend">Trending</option>
+        <option value="subscribers">Most subscribed</option>
+        <option value="recent">Newest</option>
+        <option value="updated">Recently updated</option>
+      </select>
+      <span class="chip on" data-wt="all">All</span>
+      <span class="chip" data-wt="mods">Vehicle mods</span>
+      <span class="chip" data-wt="sites">Sites &amp; other</span>
+      <button class="btn" id="wrefresh">Refresh</button>
+      <span class="note" id="wcount"></span>
+    </div>
+    <div class="fsnote">Press <b>SUBSCRIBE IN STEAM</b>: Steam opens the item's page, click <b>Subscribe</b> there and Steam downloads it. It shows up here and in INSTALLED by itself, and the game loads it at its next start. Steam keeps Workshop items up to date.</div>
+    <div class="split">
+      <div class="list" id="wlist"><div class="empty">Loading the Steam Workshop...</div></div>
+      <div class="side" id="wside"></div>
     </div>
   </section>
 
@@ -396,7 +420,8 @@ async function refresh(){
   const dt = cur.kind === "dirttown";
   document.querySelector('nav [data-v="multi"]').style.display = dt ? "" : "none";
   document.querySelector('nav [data-v="loader"]').style.display = dt ? "" : "none";
-  if (!dt && (view === "multi" || view === "loader")) show("browse");
+  document.querySelector('nav [data-v="workshop"]').style.display = dt ? "" : "none";
+  if (!dt && (view === "multi" || view === "loader" || view === "workshop")) show("browse");
   $("#q").placeholder = "Search " + cur.name + " mods...";
   const bn = $("#bnote");
   if (cur.kind === "fs") { bn.style.display = ""; bn.textContent = "Most Farming Simulator 25 mods are on GIANTS ModHub inside the game. Mods you get there land in the same mods folder, so they show up in INSTALLED too, where you can switch them on and off."; } else bn.style.display = "none";
@@ -424,6 +449,7 @@ async function refresh(){
   if (view === "installed") renderInstalled();
   if (view === "downloads") renderJobs();
   if (view === "browse" && CAT.length) renderBrowseList();
+  if (view === "workshop" && WS.items.length) { renderWsList(); if (WS.sel && !$("#wside").contains(document.activeElement)) renderWsSide(); }
   if (view === "settings" && !document.activeElement.closest("#sform")) renderSettings();
   renderProfiles();
 }
@@ -524,6 +550,84 @@ function renderBrowseSide(){
     <h3>Requirements</h3>${reqs}
     <h3>About</h3><div class="desc">${esc(m.summary)}</div>
     <h3>Files</h3>${files}`;
+}
+
+/* ---------------- steam workshop ---------------- */
+const WS = { items: [], page: 0, pages: 0, total: 0, loading: false, err: "", type: "all", sel: "", gen: 0 };
+async function loadWorkshop(reset, force){
+  if (WS.loading && !reset) return;
+  const gen = reset ? ++WS.gen : WS.gen;
+  if (reset) { WS.items = []; WS.page = 0; WS.pages = 0; WS.total = 0; WS.err = ""; }
+  WS.loading = true; renderWsList();
+  const p = new URLSearchParams({ q: $("#wq").value.trim(), sort: $("#wsort").value, type: WS.type, p: String(WS.page + 1) });
+  if (force) p.set("refresh", "1");
+  const r = await api("/api/workshop?" + p.toString());
+  if (gen !== WS.gen) return;   // a newer search started meanwhile
+  WS.loading = false;
+  if (!r || !r.ok) { WS.err = (r && r.error) || "Could not reach the Steam Workshop."; renderWsList(); return; }
+  const have = new Set(WS.items.map(x => x.id));
+  for (const it of (r.items || [])) if (!have.has(it.id)) WS.items.push(it);
+  WS.page = r.page; WS.pages = r.pages; WS.total = r.total;
+  renderWsList(); if (WS.sel) renderWsSide();
+}
+function wsLocal(id){
+  const mods = (S && S.mods) || [];
+  const w = mods.find(m => m.where === "workshop" && m.workshopId === id);
+  const nx = mods.find(m => m.where === "profile" && m.workshopItem === id);
+  return { w, nx };
+}
+function wsButton(it){
+  const { w, nx } = wsLocal(it.id);
+  if (w) return `<span class="tag ok">Subscribed &#10003;</span><button class="btn" data-wsopen="${esc(it.id)}">Open in Steam</button>`;
+  if (nx) return `<span class="tag warn" title="Installed from Nexus: subscribing too gives the game two copies">Have it from Nexus</span><button class="btn" data-wsopen="${esc(it.id)}">Open in Steam</button>`;
+  return `<button class="btn y" data-wsopen="${esc(it.id)}">Subscribe in Steam</button>`;
+}
+function renderWsList(){
+  const el = $("#wlist"); if (!el) return;
+  if (!WS.items.length) {
+    el.innerHTML = `<div class="empty">${WS.loading ? "Loading the Steam Workshop..." : WS.err ? esc(WS.err) + "<br><br>Check your internet connection and press REFRESH." : "Nothing on the Workshop matches."}</div>`;
+    $("#wcount").textContent = ""; return;
+  }
+  $("#wcount").textContent = WS.total + " on the Steam Workshop  ·  " + WS.items.length + " shown";
+  const scroll = el.scrollTop;
+  el.innerHTML = WS.items.map(it => {
+    const { w } = wsLocal(it.id);
+    return `
+    <div class="row${it.id === WS.sel ? " sel" : ""}" data-wsid="${esc(it.id)}">
+      ${it.thumb ? `<img class="thumb" loading="lazy" src="${esc(it.thumb)}" alt="" onerror="this.outerHTML='<div class=\'thumb ph\'>${esc(initials(it.name))}</div>'">` : `<div class="thumb ph">${esc(initials(it.name))}</div>`}
+      <div class="rbody">
+        <div class="rname">${esc(it.name)}</div>
+        <div class="rmeta">by ${esc(it.author || "unknown")}  ·  ${it.kind === "mod" ? "vehicle mod" : "site"}  ·  updated ${esc(ago(it.updated))}${it.size ? "  ·  " + bytes(it.size) : ""}</div>
+        <div class="rsum">${esc(it.summary)}</div>
+        ${w ? `<div class="istat s-${esc(w.status)}" style="margin-top:4px">${esc(w.statusText)}</div>` : ""}
+      </div>
+      <div class="rright">
+        <div class="stat"><b>${num(it.subs)}</b> subscribers</div>
+        <div class="stat"><b>${num(it.favs)}</b> favorites</div>
+        ${wsButton(it)}
+      </div>
+    </div>`; }).join("")
+    + (WS.page < WS.pages ? `<div style="text-align:center;margin:10px 0 18px"><button class="btn" id="wmore"${WS.loading ? " disabled" : ""}>${WS.loading ? "Loading..." : "Load more (page " + (WS.page + 1) + " of " + WS.pages + ")"}</button></div>` : "");
+  el.scrollTop = scroll;
+}
+function renderWsSide(){
+  const side = $("#wside");
+  const it = WS.items.find(x => x.id === WS.sel);
+  if (!it) { side.classList.remove("on"); return; }
+  side.classList.add("on");
+  const { w, nx } = wsLocal(it.id);
+  let status = `<span class="s-unknown">Not subscribed.</span>`;
+  if (w) status = `<span class="s-${esc(w.status)}">Subscribed: ${esc(w.statusText)}</span>`;
+  else if (nx) status = `<span class="s-warn">You have this from Nexus (${esc(nx.name)}). Subscribing too gives the game two copies of the same mod: uninstall the Nexus copy first if you switch to the Workshop.</span>`;
+  side.innerHTML = `
+    <a class="close" data-closeside="w">‹ Close</a>
+    ${it.thumb ? `<img class="hero" src="${esc(it.thumb)}" alt="">` : ""}
+    <h2>${esc(it.name)}</h2>
+    <div class="meta">by ${esc(it.author || "unknown")}  ·  ${num(it.subs)} subscribers  ·  ${num(it.favs)} favorites${it.size ? "  ·  " + bytes(it.size) : ""}<br>Added ${esc(day(it.created))}  ·  updated ${esc(ago(it.updated))}  ·  Workshop item ${esc(it.id)}</div>
+    <div class="btns">${wsButton(it)}${w ? `<button class="btn" data-showinst="${esc(w.key)}">Show installed</button>` : ""}${nx ? `<button class="btn" data-showinst="${esc(nx.key)}">Show the Nexus copy</button>` : ""}</div>
+    <div style="font-size:.86rem">${status}</div>
+    ${(it.tags||[]).length ? `<h3>Tags</h3><div>${it.tags.map(t => `<span class="tag">${esc(t)}</span>`).join(" ")}</div>` : ""}
+    <h3>About</h3><div class="desc">${esc(it.description || "No description.")}</div>`;
 }
 
 /* ---------------- installed ---------------- */
@@ -698,7 +802,7 @@ function renderSettings(){
     <div class="line"><input type="checkbox" id="s-live" ${S.live && S.live.on ? "checked" : ""}><label for="s-live">Show when Slanger is live (checks his Twitch, Kick, YouTube and TikTok pages every 2 minutes while this window is open)</label></div>
     <div class="line"><input type="range" id="s-text" min="80" max="140" step="5" value="${+st.textSize||100}"><span>Text size <b id="s-textv">${+st.textSize||100}</b>%</span></div>
     <div class="line"><button class="btn" id="s-data">Open my settings folder</button><button class="btn" id="s-quit">Close FREEDOM Mod Manager</button></div>
-    <p class="note">FREEDOM Mod Manager ${esc(S.app.version)}. It sends nothing about you anywhere: it asks Nexus Mods for the list of mods and their versions, and (if switched on above) looks at Slanger's channel pages to see if he is live. Switched-off mods are renamed with a _ in front (the loader skips those); uninstalled mods go to the Recycle Bin.</p>
+    <p class="note">FREEDOM Mod Manager ${esc(S.app.version)}. It sends nothing about you anywhere: it asks Nexus Mods for the list of mods and their versions, asks the Steam Workshop for its list of Dirt Town items when you open that tab, and (if switched on above) looks at Slanger's channel pages to see if he is live. Switched-off mods are renamed with a _ in front (the loader skips those); uninstalled mods go to the Recycle Bin.</p>
   </div>`;
 }
 
@@ -708,6 +812,7 @@ function show(v){
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
   document.querySelectorAll(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + v));
   if (v === "browse") { if (!CAT.length) loadCatalog(false); else renderBrowseList(); }
+  if (v === "workshop") { if (!WS.items.length && !WS.loading) loadWorkshop(true); else renderWsList(); }
   if (v === "installed" && S) renderInstalled();
   if (v === "downloads" && S) renderJobs();
   if (v === "loader") loadLoader();
@@ -725,6 +830,20 @@ document.addEventListener("click", e => { const w = e.target.closest("[data-wsop
 document.addEventListener("click", e => { const b = e.target.closest("[data-stream]"); if (b) api("/api/open", { what: "stream", platform: b.dataset.stream }); });
 $("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) show(b.dataset.v); });
 $("#q").addEventListener("input", renderBrowseList);
+let wqT = 0;
+$("#wq").addEventListener("input", () => { clearTimeout(wqT); wqT = setTimeout(() => loadWorkshop(true), 600); });
+$("#wq").addEventListener("keydown", e => { if (e.key === "Enter") { clearTimeout(wqT); loadWorkshop(true); } });
+$("#wsort").addEventListener("change", () => loadWorkshop(true));
+$("#wrefresh").addEventListener("click", () => loadWorkshop(true, true));
+document.querySelectorAll("[data-wt]").forEach(c => c.addEventListener("click", () => {
+  WS.type = c.dataset.wt; document.querySelectorAll("[data-wt]").forEach(x => x.classList.toggle("on", x === c)); loadWorkshop(true);
+}));
+$("#wlist").addEventListener("click", e => {
+  if (e.target.closest("#wmore")) { loadWorkshop(false); return; }
+  if (e.target.closest("[data-wsopen]")) return;   // the Steam button opens Steam (handled below)
+  const row = e.target.closest("[data-wsid]"); if (!row) return;
+  WS.sel = row.dataset.wsid; renderWsList(); renderWsSide();
+});
 $("#sort").addEventListener("change", renderBrowseList);
 $("#onlyInst").addEventListener("click", e => { onlyInst = !onlyInst; e.target.classList.toggle("on", onlyInst); renderBrowseList(); });
 $("#refresh").addEventListener("click", () => loadCatalog(true));
@@ -788,7 +907,7 @@ document.addEventListener("click", async e => {
   if (d.cfgfile !== undefined) { api("/api/open", { what: "config", file: d.cfgfile }); return; }
   if (d.link !== undefined) { const id = d.id || ($("#linkid") && $("#linkid").value.trim()); if (!id) { toast("Type the Nexus mod number or its page address.", true); return; } act("/api/link", { key: d.link, id: /^\d+$/.test(id) ? +id : id }); return; }
   if (d.unlink !== undefined) { act("/api/unlink", { key: d.unlink }); return; }
-  if (d.closeside) { if (d.closeside === "b") { selMod = 0; renderBrowseList(); $("#bside").classList.remove("on"); } else { selKey = ""; renderInstalled(); } return; }
+  if (d.closeside) { if (d.closeside === "b") { selMod = 0; renderBrowseList(); $("#bside").classList.remove("on"); } else if (d.closeside === "w") { WS.sel = ""; renderWsList(); $("#wside").classList.remove("on"); } else { selKey = ""; renderInstalled(); } return; }
   if (d.dismiss !== undefined) { act("/api/dismiss", { id: d.dismiss }); return; }
   if (d.showinst !== undefined) { show("installed"); selectKey(d.showinst); return; }
   if (d.goto) { show(d.goto); return; }
