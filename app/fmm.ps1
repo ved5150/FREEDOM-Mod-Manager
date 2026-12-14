@@ -13,7 +13,7 @@ $LogFile    = Join-Path $DataDir 'fmm.log'
 $Port       = 47821
 $Games = [ordered]@{
   dirttown = @{ id = 'dirttown'; name = 'Dirt Town'; short = 'DIRT TOWN'; nexus = 'dirttown'; steam = '5275590'; process = 'dirttown'; kind = 'dirttown' }
-  fs25     = @{ id = 'fs25'; name = 'Farming Simulator 25'; short = 'FS25'; nexus = 'farmingsimulator25'; steam = '2300320'; process = 'FarmingSimulator2025Game'; kind = 'fs' }
+  fs25     = @{ id = 'fs25'; name = 'Farming Simulator 25'; short = 'FS25'; nexus = 'farmingsimulator25'; steam = '2300320'; process = 'FarmingSimulator2025Game'; kind = 'fs'; modhub = 'fs2025' }
 }
 $script:Cur = $Games['dirttown']
 $GameDomain = 'dirttown'
@@ -696,6 +696,147 @@ function Api-Workshop($q) {
   return $result
 }
 
+# ------------------------------------------------------------------ GIANTS ModHub (Farming Simulator 25)
+# Reads the public ModHub pages on farming-simulator.com, one page per click (cached 10 minutes).
+# Its robots.txt asks robots not to use the site search (searchMod=), so FREEDOM never does:
+# the search box only filters the mods already loaded. Downloads come from GIANTS' own CDN.
+$script:MhCache = @{}
+$ModHubSite = 'https://www.farming-simulator.com'
+
+function Get-ModHubHtml([string]$url, [bool]$force) {
+  $hit = $script:MhCache[$url]
+  if ($hit -and -not $force -and ((Get-Date) - $hit.time).TotalMinutes -lt 10) { return $hit.html }
+  $html = Invoke-Http 'GET' $url $null $null 20000 'application/json' 'text/html'
+  $script:MhCache[$url] = @{ time = Get-Date; html = $html }
+  if ($script:MhCache.Count -gt 80) { $script:MhCache = @{} }
+  return $html
+}
+
+function Html-Text([string]$s) {
+  if (-not $s) { return '' }
+  $s = [regex]::Replace($s, '<br\s*/?>', "`n", 'IgnoreCase')
+  $s = [regex]::Replace($s, '<[^>]+>', '')
+  $s = [Net.WebUtility]::HtmlDecode($s)
+  $s = [regex]::Replace($s, '[ \t]+', ' ')
+  $s = [regex]::Replace($s, ' ?\n ?', "`n")
+  $s = [regex]::Replace($s, '\n{3,}', "`n`n")
+  return $s.Trim()
+}
+
+function Api-ModHub($q) {
+  $title = [string]$script:Cur['modhub']
+  if (-not $title) { return @{ ok = $false; error = 'ModHub is for Farming Simulator 25.'; items = @() } }
+  $filter = [string](G $q 'filter'); if ($filter -notmatch '^[A-Za-z0-9_]{1,40}$') { $filter = 'latest' }
+  $page = 0; [void][int]::TryParse([string](G $q 'p'), [ref]$page); if ($page -lt 0) { $page = 0 }
+  $url = "$ModHubSite/mods.php?title=$title&filter=$filter&page=$page"
+  try { $html = Get-ModHubHtml $url ((G $q 'refresh') -eq '1') }
+  catch { Log "modhub list: $($_.Exception.Message)"; return @{ ok = $false; error = "Could not reach ModHub: $($_.Exception.Message)"; items = @() } }
+  $items = New-Object System.Collections.ArrayList
+  foreach ($m in [regex]::Matches($html, '<div class="mod-item">([\s\S]*?)MORE INFO</a>')) {
+    $b = $m.Groups[1].Value
+    $id = [regex]::Match($b, 'mod_id=(\d+)').Groups[1].Value; if (-not $id) { continue }
+    $full = ([regex]::Matches($b, 'class="icon-star"')).Count; $half = ([regex]::Matches($b, 'class="icon-star half"')).Count
+    [void]$items.Add(@{
+      id = $id
+      name = (Html-Text ([regex]::Match($b, '<h4>([\s\S]*?)</h4>').Groups[1].Value))
+      author = (Html-Text ([regex]::Match($b, 'By:\s*([^<]+)<').Groups[1].Value))
+      thumb = [regex]::Match($b, '<img src="([^"]+)"').Groups[1].Value
+      label = (Html-Text ([regex]::Match($b, 'mod-label[^"]*">([^<]+)<').Groups[1].Value)).TrimEnd('!')
+      rating = ($full + 0.5 * $half)
+      votes = (Html-Text ([regex]::Match($b, 'mod-item__rating-num">[^(]*\(([^)]*)\)').Groups[1].Value))
+    })
+  }
+  $pages = 1
+  foreach ($pm in [regex]::Matches($html, "filter=$filter&(?:amp;)?page=(\d+)")) { $n = [int]$pm.Groups[1].Value + 1; if ($n -gt $pages) { $pages = $n } }
+  return @{ ok = $true; items = $items; page = $page; pages = $pages; filter = $filter; error = '' }
+}
+
+function Get-ModHubMod([string]$id, [bool]$force) {
+  $title = [string]$script:Cur['modhub']
+  $html = Get-ModHubHtml "$ModHubSite/mod.php?mod_id=$id&title=$title" $force
+  $info = @{}
+  foreach ($r in [regex]::Matches($html, '<div class="table-cell"><b>([^<]+)</b></div>\s*<div class="table-cell">([\s\S]*?)</div>')) { $info[$r.Groups[1].Value.Trim()] = Html-Text $r.Groups[2].Value }
+  $desc = [regex]::Match($html, 'medium-12 large-8 columns">\s*<div class="top-line">([\s\S]*?)</div>').Groups[1].Value
+  $dl = ''
+  $box = [regex]::Match($html, 'download-box[\s\S]*?href="(https://cdn\d*\.giants-software\.com/modHub/storage/[^"]+\.zip)"')
+  if ($box.Success) { $dl = $box.Groups[1].Value }
+  $req = New-Object System.Collections.ArrayList
+  $ri = $html.IndexOf('Required Mods:</h2>')
+  if ($ri -ge 0) {
+    $re = $html.IndexOf('<h2', $ri + 20); if ($re -lt 0) { $re = [Math]::Min($html.Length, $ri + 6000) }
+    $blk = $html.Substring($ri, $re - $ri)
+    foreach ($a in [regex]::Matches($blk, 'href="(https://cdn\d*\.giants-software\.com/modHub/storage/[^"]+\.zip)">([^<]+)</a>\s*(?:\(By:\s*([^)]*)\))?')) {
+      $file = [IO.Path]::GetFileName($a.Groups[1].Value)
+      [void]$req.Add(@{ url = $a.Groups[1].Value; name = (Html-Text $a.Groups[2].Value); author = (Html-Text $a.Groups[3].Value); file = $file; key = 'f:' + (Fs-Name $file) })
+    }
+  }
+  $shots = New-Object System.Collections.ArrayList
+  foreach ($s in [regex]::Matches($html, "https://cdn\d*\.giants-software\.com/modHub/storage/0*$id/screenshot\d+\.jpg")) { if (-not $shots.Contains($s.Value)) { [void]$shots.Add($s.Value) } }
+  $file = [string]$info['Filename']; if (-not $file -and $dl) { $file = [IO.Path]::GetFileName($dl) }
+  return @{
+    id = $id; name = (Html-Text ([regex]::Match($html, '<h2 class="column title-label">([\s\S]*?)</h2>').Groups[1].Value))
+    author = [string]$info['Author']; category = [string]$info['Category']; version = [string]$info['Version']
+    size = [string]$info['Size']; released = [string]$info['Released']; platform = [string]$info['Platform']; manufacturer = [string]$info['Manufacturer']
+    file = $file; key = $(if ($file) { 'f:' + (Fs-Name $file) } else { '' }); download = $dl
+    description = (Html-Text $desc); required = $req; screenshots = $shots
+    page = "$ModHubSite/mod.php?mod_id=$id&title=$title"
+  }
+}
+
+function Api-ModHubMod($q) {
+  if (-not [string]$script:Cur['modhub']) { return @{ ok = $false; error = 'ModHub is for Farming Simulator 25.' } }
+  $id = [string](G $q 'id'); if ($id -notmatch '^\d{1,9}$') { throw 'No ModHub mod id.' }
+  try { $m = Get-ModHubMod $id ((G $q 'refresh') -eq '1') }
+  catch { Log "modhub mod $id : $($_.Exception.Message)"; return @{ ok = $false; error = "Could not reach ModHub: $($_.Exception.Message)" } }
+  return @{ ok = $true; mod = $m }
+}
+
+function Api-ModHubInstall([string]$id, [bool]$withRequired) {
+  if ($script:Cur.kind -ne 'fs' -or -not [string]$script:Cur['modhub']) { throw 'ModHub installs are for Farming Simulator 25.' }
+  if ($id -notmatch '^\d{1,9}$') { throw 'No ModHub mod id.' }
+  if (-not $script:GameMods) { throw 'The Farming Simulator 25 folder was not found (Documents\My Games\FarmingSimulator2025). Start the game once, or set it in Settings.' }
+  if (-not $script:DlDir) { throw 'Your Downloads folder was not found: set it in Settings.' }
+  $m = Get-ModHubMod $id $false
+  if (-not $m.download -or $m.file -notmatch '^[A-Za-z0-9_.\-]+\.zip$') { throw "ModHub has no PC download for $($m.name) (it may be console-only)." }
+  # GIANTS only serves the files to a web browser, so the download happens on the ModHub page itself (like Nexus manual
+  # downloads): FREEDOM waits for the zip in the Downloads folder and installs it.
+  $todo = New-Object System.Collections.ArrayList
+  [void]$todo.Add(@{ name = $m.name; file = $m.file; version = $m.version; key = $m.key; id = $id })
+  $have = @{}; foreach ($e in (Get-Mods $true)) { $have[$e.key] = $true }
+  if ($withRequired) { foreach ($r in $m.required) { if (-not $have.ContainsKey($r.key) -and $r.file -match '^[A-Za-z0-9_.\-]+\.zip$') { [void]$todo.Add(@{ name = $r.name; file = $r.file; version = ''; key = $r.key; id = '' }) } } }
+  if (-not $State.ContainsKey('modhub')) { $State['modhub'] = @{} }
+  foreach ($t in $todo) {
+    $base = [IO.Path]::GetFileNameWithoutExtension($t.file)
+    for ($i = $State['pending'].Count - 1; $i -ge 0; $i--) {
+      if ([string](G $State['pending'][$i] 'modhubFile') -ne $base) { continue }
+      # pressed INSTALL again while waiting: the new wait replaces the old one in DOWNLOADS
+      $oj = [string](G $State['pending'][$i] 'job')
+      for ($k = $State['jobs'].Count - 1; $k -ge 0; $k--) { if ((G $State['jobs'][$k] 'id') -eq $oj -and (G $State['jobs'][$k] 'state') -eq 'waiting') { $State['jobs'].RemoveAt($k) } }
+      $State['pending'].RemoveAt($i)
+    }
+    $job = New-Job $t.name "Waiting for $($t.file): press DOWNLOAD on the ModHub page" 'waiting'; $job['modhub'] = $t.id
+    [void]$State['pending'].Add(@{ id = 0; modhubFile = $base; modhubId = $t.id; modhubVersion = $t.version; since = (Get-Date).ToString('o'); job = $job['id']; game = $script:Cur.id })
+    if ($t.id) { $State['modhub'][$t.key] = @{ id = $t.id; version = $t.version; file = $t.file; time = (Get-Date).ToString('o') } }
+  }
+  $script:StateDirty = $true
+  Start-Process $m.page
+  $more = ''; if ($todo.Count -gt 1) { $more = " It also needs $($todo.Count - 1) more mod(s): download those from the Required Mods list on the same page." }
+  return @{ ok = $true; opened = $true; message = "Opened $($m.name) on ModHub. Press DOWNLOAD there: FREEDOM installs it by itself when the download finishes.$more" }
+}
+
+# a zip from ModHub that FREEDOM is waiting for: "FS25_Name.zip", or "FS25_Name (1).zip" when the browser renamed it
+function Find-ModHubPending($f) {
+  foreach ($p in $State['pending']) {
+    $b = [string](G $p 'modhubFile'); if (-not $b) { continue }
+    $pg = [string](G $p 'game'); if ($pg -and $pg -ne $script:Cur.id) { continue }
+    if ($f.Extension -ine '.zip') { continue }
+    if ($f.BaseName -ne $b -and $f.BaseName -notmatch ('^' + [regex]::Escape($b) + ' ?\(\d+\)$')) { continue }
+    if ($f.LastWriteTime -le [datetime]::Parse([string](G $p 'since'), $Inv).AddMinutes(-1)) { continue }
+    return $p
+  }
+  return $null
+}
+
 # ------------------------------------------------------------------ the installed mods
 $script:Mods = $null; $script:ScanKey = ''; $script:ScanTime = [datetime]::MinValue
 
@@ -718,6 +859,7 @@ function Add-NexusInfo($list) {
     } elseif ($e.nexusId -gt 0) { $e.linked = $true }
     if ($e.core) { $e.linked = $true }
     if ($e.where -eq 'workshop') { $e.nexus = 'workshop'; $e.nexusText = 'Steam Workshop'; continue }
+    if ($e['modhubId'] -and $e.nexusId -le 0) { $e.nexus = 'modhub'; $e.nexusText = 'GIANTS ModHub'; continue }
     $cat = if ($e.nexusId -gt 0) { $script:CatalogById[[int]$e.nexusId] } else { $null }
     if ($e.nexusId -gt 0) {
       if ($cat) {
@@ -1176,6 +1318,8 @@ function Scan-FsMods {
       else { $e.status = 'unknown'; $e.statusText = 'the game has not started yet' }
       $nx = Parse-NexusName $base
       if ($nx) { $e.nexusId = $nx.id; $e.nexusVersion = $nx.version }
+      $mh = G (G $State 'modhub') $e.key
+      if ($mh -and [string](G $mh 'id')) { $e['modhubId'] = [string](G $mh 'id'); $e['modhubVersion'] = [string](G $mh 'version') }
       [void]$list.Add($e)
     }
   }
@@ -1637,6 +1781,27 @@ function Check-Downloads {
   foreach ($f in $files) {
     $pk = $f.FullName + '|' + $f.Length + '|' + $f.LastWriteTimeUtc.Ticks
     if ($State['processed'].ContainsKey($pk)) { continue }
+    $mhp = Find-ModHubPending $f
+    if ($mhp) {
+      $prev = $script:Seen[$f.FullName]; $script:Seen[$f.FullName] = $f.Length
+      if ($null -eq $prev -or $prev -ne $f.Length) { continue }
+      try { $fs = [IO.File]::Open($f.FullName, 'Open', 'Read', 'None'); $fs.Close() } catch { continue }
+      $State['processed'][$pk] = (Get-Date).ToString('o')
+      $jid = [string](G $mhp 'job'); $job = $null; foreach ($j in $State['jobs']) { if ((G $j 'id') -eq $jid) { $job = $j } }
+      [void]$pending.Remove($mhp)
+      if (-not $job) { $job = New-Job $f.Name '' 'installing' }
+      $src = $f.FullName
+      $want = [string](G $mhp 'modhubFile')
+      if ($f.BaseName -ne $want) {
+        # the browser added " (1)": install it under the mod's real name, or the game would not know it
+        $dir = Join-Path $DataDir 'work\modhub'; New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        $src = Join-Path $dir ($want + '.zip'); Copy-Item -LiteralPath $f.FullName -Destination $src -Force
+      }
+      $job['file'] = $src
+      [void](Run-Install $src 0 ([string](G $mhp 'modhubVersion')) $job)
+      $script:StateDirty = $true
+      continue
+    }
     $nx = Parse-NexusName $f.BaseName
     if (-not $nx) { continue }
     $match = $null
@@ -2203,6 +2368,9 @@ function Handle-Api([string]$method, [string]$path, $q, $body, [string]$uploadFi
       return @{ ok = [bool]$script:Catalog; mods = (Catalog-View); error = $script:CatalogError; time = $script:CatalogTime.ToString('o') }
     }
     '/api/workshop' { return Api-Workshop $q }
+    '/api/modhub' { return Api-ModHub $q }
+    '/api/modhubmod' { return Api-ModHubMod $q }
+    '/api/modhubinstall' { return Api-ModHubInstall ([string](G $body 'id')) ([bool](G $body 'required')) }
     '/api/modinfo' { return Api-ModInfo ([int](G $q 'id')) }
     '/api/install' { return Api-Install ([int](G $body 'id')) }
     '/api/cancelwait' {
@@ -2301,6 +2469,7 @@ function Handle-Api([string]$method, [string]$path, $q, $body, [string]$uploadFi
           $u = $streams[[string](G $body 'platform')]; if (-not $u) { throw 'Unknown channel.' }; Start-Process $u
         }
         'workshop' { $wid = [string](G $body 'id'); if ($wid -match '^\d+$') { Start-Process "steam://url/CommunityFilePage/$wid" } }
+        'modhub' { $mid = [string](G $body 'id'); $mt = [string]$script:Cur['modhub']; if ($mid -match '^\d+$' -and $mt) { Start-Process "$ModHubSite/mod.php?mod_id=$mid&title=$mt" } }
         'nexus' { Start-Process "https://www.nexusmods.com/$GameDomain/mods/$([int](G $body 'id'))" }
         'apikeypage' { Start-Process 'https://next.nexusmods.com/settings/api-keys' }
         default { throw 'Nothing to open.' }

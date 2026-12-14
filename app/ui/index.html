@@ -186,6 +186,7 @@ footer{flex:none;display:flex;align-items:center;gap:14px;padding:10px 22px;back
 <nav id="nav">
   <button data-v="browse" class="on">Browse Nexus</button>
   <button data-v="workshop">Steam Workshop</button>
+  <button data-v="modhub" style="display:none">ModHub</button>
   <button data-v="installed">Installed <span class="badge" id="b-inst">0</span></button>
   <button data-v="downloads">Downloads <span class="badge" id="b-dl">0</span></button>
   <button data-v="multi">Multiplayer</button>
@@ -238,6 +239,63 @@ footer{flex:none;display:flex;align-items:center;gap:14px;padding:10px 22px;back
     <div class="split">
       <div class="list" id="wlist"><div class="empty">Loading the Steam Workshop...</div></div>
       <div class="side" id="wside"></div>
+    </div>
+  </section>
+
+  <!-- GIANTS MODHUB (Farming Simulator 25) -->
+  <section class="view" id="v-modhub">
+    <div class="toolbar">
+      <select id="mhcat">
+        <option value="latest">Latest</option>
+        <option value="mostDownloaded">Top downloaded</option>
+        <option value="officialMods">Official mods</option>
+        <option value="crossplay">Crossplay</option>
+        <optgroup label="Maps">
+          <option value="mapEurope">European maps</option>
+          <option value="mapNorthAmerica">North American maps</option>
+          <option value="mapSouthAmerica">South American maps</option>
+          <option value="mapOthers">Other / fantasy maps</option>
+        </optgroup>
+        <optgroup label="Vehicles">
+          <option value="tractorsS">Small tractors</option>
+          <option value="tractorsM">Medium tractors</option>
+          <option value="tractorsL">Large tractors</option>
+          <option value="trucks">Trucks</option>
+          <option value="cars">Cars &amp; bikes</option>
+          <option value="harvesters">Combine harvesters</option>
+          <option value="forageHarvesters">Forage harvesters</option>
+          <option value="wheelLoaderVehicles">Wheel loaders</option>
+          <option value="teleLoaderVehicles">Telehandlers</option>
+          <option value="forklifts">Forklifts</option>
+        </optgroup>
+        <optgroup label="Tools and trailers">
+          <option value="trailers">Trailers</option>
+          <option value="lowloaders">Low loaders</option>
+          <option value="plows">Plows</option>
+          <option value="cultivators">Cultivators</option>
+          <option value="seeders">Seeders</option>
+          <option value="sprayers">Sprayers</option>
+          <option value="mowers">Mowers</option>
+          <option value="balersRound">Round balers</option>
+        </optgroup>
+        <optgroup label="Other">
+          <option value="gameplay">Gameplay</option>
+          <option value="package">Packages</option>
+          <option value="prefab">Prefabs</option>
+          <option value="productionPoints">Production sites</option>
+          <option value="sheds">Sheds</option>
+          <option value="silos">Grain silos</option>
+          <option value="decoration">Decoration</option>
+        </optgroup>
+      </select>
+      <input type="search" id="mhq" placeholder="Filter the mods loaded below..." style="width:260px">
+      <button class="btn" id="mhrefresh">Refresh</button>
+      <span class="note" id="mhcount"></span>
+    </div>
+    <div class="fsnote">Mods from GIANTS ModHub, the official mod site for Farming Simulator 25. <b>INSTALL</b> opens the mod's ModHub page in your browser: press DOWNLOAD there (and on any required mods) and FREEDOM puts the file in your mods folder by itself. Then switch it on for a savegame in the game's mod selection. The filter box searches the mods loaded here; press LOAD MORE for more.</div>
+    <div class="split">
+      <div class="list" id="mhlist"><div class="empty">Loading ModHub...</div></div>
+      <div class="side" id="mhside"></div>
     </div>
   </section>
 
@@ -421,7 +479,9 @@ async function refresh(){
   document.querySelector('nav [data-v="multi"]').style.display = dt ? "" : "none";
   document.querySelector('nav [data-v="loader"]').style.display = dt ? "" : "none";
   document.querySelector('nav [data-v="workshop"]').style.display = dt ? "" : "none";
+  document.querySelector('nav [data-v="modhub"]').style.display = cur.kind === "fs" ? "" : "none";
   if (!dt && (view === "multi" || view === "loader" || view === "workshop")) show("browse");
+  if (cur.kind !== "fs" && view === "modhub") show("browse");
   $("#q").placeholder = "Search " + cur.name + " mods...";
   const bn = $("#bnote");
   if (cur.kind === "fs") { bn.style.display = ""; bn.textContent = "Most Farming Simulator 25 mods are on GIANTS ModHub inside the game. Mods you get there land in the same mods folder, so they show up in INSTALLED too, where you can switch them on and off."; } else bn.style.display = "none";
@@ -450,6 +510,7 @@ async function refresh(){
   if (view === "downloads") renderJobs();
   if (view === "browse" && CAT.length) renderBrowseList();
   if (view === "workshop" && WS.items.length) { renderWsList(); if (WS.sel && !$("#wside").contains(document.activeElement)) renderWsSide(); }
+  if (view === "modhub" && MH.items.length) { renderMhList(); if (MH.sel && !$("#mhside").contains(document.activeElement)) renderMhSide(); }
   if (view === "settings" && !document.activeElement.closest("#sform")) renderSettings();
   renderProfiles();
 }
@@ -552,6 +613,9 @@ function renderBrowseSide(){
     <h3>Files</h3>${files}`;
 }
 
+// only touch the page when the list really changed: redrawing restarts image downloads
+function setHtml(el, html){ if (el._html !== html) { el._html = html; el.innerHTML = html; } }
+
 /* ---------------- steam workshop ---------------- */
 const WS = { items: [], page: 0, pages: 0, total: 0, loading: false, err: "", type: "all", sel: "", gen: 0 };
 async function loadWorkshop(reset, force){
@@ -585,12 +649,12 @@ function wsButton(it){
 function renderWsList(){
   const el = $("#wlist"); if (!el) return;
   if (!WS.items.length) {
-    el.innerHTML = `<div class="empty">${WS.loading ? "Loading the Steam Workshop..." : WS.err ? esc(WS.err) + "<br><br>Check your internet connection and press REFRESH." : "Nothing on the Workshop matches."}</div>`;
+    setHtml(el, `<div class="empty">${WS.loading ? "Loading the Steam Workshop..." : WS.err ? esc(WS.err) + "<br><br>Check your internet connection and press REFRESH." : "Nothing on the Workshop matches."}</div>`);
     $("#wcount").textContent = ""; return;
   }
   $("#wcount").textContent = WS.total + " on the Steam Workshop  ·  " + WS.items.length + " shown";
   const scroll = el.scrollTop;
-  el.innerHTML = WS.items.map(it => {
+  setHtml(el, WS.items.map(it => {
     const { w } = wsLocal(it.id);
     return `
     <div class="row${it.id === WS.sel ? " sel" : ""}" data-wsid="${esc(it.id)}">
@@ -607,7 +671,7 @@ function renderWsList(){
         ${wsButton(it)}
       </div>
     </div>`; }).join("")
-    + (WS.page < WS.pages ? `<div style="text-align:center;margin:10px 0 18px"><button class="btn" id="wmore"${WS.loading ? " disabled" : ""}>${WS.loading ? "Loading..." : "Load more (page " + (WS.page + 1) + " of " + WS.pages + ")"}</button></div>` : "");
+    + (WS.page < WS.pages ? `<div style="text-align:center;margin:10px 0 18px"><button class="btn" id="wmore"${WS.loading ? " disabled" : ""}>${WS.loading ? "Loading..." : "Load more (page " + (WS.page + 1) + " of " + WS.pages + ")"}</button></div>` : ""));
   el.scrollTop = scroll;
 }
 function renderWsSide(){
@@ -619,7 +683,7 @@ function renderWsSide(){
   let status = `<span class="s-unknown">Not subscribed.</span>`;
   if (w) status = `<span class="s-${esc(w.status)}">Subscribed: ${esc(w.statusText)}</span>`;
   else if (nx) status = `<span class="s-warn">You have this from Nexus (${esc(nx.name)}). Subscribing too gives the game two copies of the same mod: uninstall the Nexus copy first if you switch to the Workshop.</span>`;
-  side.innerHTML = `
+  setHtml(side, `
     <a class="close" data-closeside="w">‹ Close</a>
     ${it.thumb ? `<img class="hero" src="${esc(it.thumb)}" alt="">` : ""}
     <h2>${esc(it.name)}</h2>
@@ -627,7 +691,108 @@ function renderWsSide(){
     <div class="btns">${wsButton(it)}${w ? `<button class="btn" data-showinst="${esc(w.key)}">Show installed</button>` : ""}${nx ? `<button class="btn" data-showinst="${esc(nx.key)}">Show the Nexus copy</button>` : ""}</div>
     <div style="font-size:.86rem">${status}</div>
     ${(it.tags||[]).length ? `<h3>Tags</h3><div>${it.tags.map(t => `<span class="tag">${esc(t)}</span>`).join(" ")}</div>` : ""}
-    <h3>About</h3><div class="desc">${esc(it.description || "No description.")}</div>`;
+    <h3>About</h3><div class="desc">${esc(it.description || "No description.")}</div>`);
+}
+
+/* ---------------- GIANTS ModHub (FS25) ---------------- */
+const MH = { items: [], page: -1, pages: 0, loading: false, err: "", sel: "", gen: 0, info: {} };
+async function loadModHub(reset, force){
+  if (MH.loading && !reset) return;
+  const gen = reset ? ++MH.gen : MH.gen;
+  if (reset) { MH.items = []; MH.page = -1; MH.pages = 0; MH.err = ""; }
+  MH.loading = true; renderMhList();
+  const p = new URLSearchParams({ filter: $("#mhcat").value, p: String(MH.page + 1) });
+  if (force) p.set("refresh", "1");
+  const r = await api("/api/modhub?" + p.toString());
+  if (gen !== MH.gen) return;
+  MH.loading = false;
+  if (!r || !r.ok) { MH.err = (r && r.error) || "Could not reach ModHub."; renderMhList(); return; }
+  const have = new Set(MH.items.map(x => x.id));
+  for (const it of (r.items || [])) if (!have.has(it.id)) MH.items.push(it);
+  MH.page = r.page; MH.pages = r.pages;
+  renderMhList(); if (MH.sel) renderMhSide();
+}
+function mhLocal(it){
+  // exact by file name once the mod page is known, otherwise by what FREEDOM installed from ModHub, otherwise by title
+  const mods = (S && S.mods) || [];
+  const info = MH.info[it.id];
+  if (info && info.key) { const e = mods.find(m => m.key === info.key); if (e) return e; }
+  const byId = mods.find(m => m.modhubId === it.id); if (byId) return byId;
+  const n = String(it.name || "").trim().toLowerCase();
+  return n ? mods.find(m => m.where === "fs" && String(m.name || "").trim().toLowerCase() === n) : null;
+}
+function mhBusy(id){ return ((S && S.jobs) || []).some(j => j.modhub === id && ["waiting","downloading","installing","deferred"].includes(j.state)); }
+function mhButton(it){
+  const e = mhLocal(it), info = MH.info[it.id];
+  if (mhBusy(it.id)) return `<span class="tag warn">Waiting for the download</span><button class="btn" data-mhopen="${esc(it.id)}">Open ModHub page</button>`;
+  if (e) {
+    const newer = info && info.version && e.version && info.version !== e.version;
+    if (newer) return `<span class="tag up">Update ${esc(info.version)}</span><button class="btn y" data-mhinstall="${esc(it.id)}" data-mhre="1">Update</button>`;
+    return `<span class="tag ok">Installed &#10003;</span><button class="btn" data-mhinstall="${esc(it.id)}" data-mhre="1">Reinstall</button>`;
+  }
+  return `<button class="btn y" data-mhinstall="${esc(it.id)}">Install</button>`;
+}
+function stars(r){ const f = Math.floor(r || 0), h = (r || 0) - f >= 0.5; return "★".repeat(f) + (h ? "½" : "") ; }
+function renderMhList(){
+  const el = $("#mhlist"); if (!el) return;
+  const q = $("#mhq").value.trim().toLowerCase();
+  const list = MH.items.filter(it => !q || (it.name + " " + it.author).toLowerCase().includes(q));
+  if (!MH.items.length) {
+    setHtml(el, `<div class="empty">${MH.loading ? "Loading ModHub..." : MH.err ? esc(MH.err) + "<br><br>Check your internet connection and press REFRESH." : "Nothing in this category."}</div>`);
+    $("#mhcount").textContent = ""; return;
+  }
+  $("#mhcount").textContent = MH.items.length + " loaded" + (q ? ", " + list.length + " match" : "") + "  ·  page " + (MH.page + 1) + " of " + MH.pages;
+  const scroll = el.scrollTop;
+  setHtml(el, (list.map(it => `
+    <div class="row${it.id === MH.sel ? " sel" : ""}" data-mhid="${esc(it.id)}">
+      ${it.thumb ? `<img class="thumb" loading="lazy" src="${esc(it.thumb)}" alt="" style="object-fit:contain;background:#0e1013" onerror="this.outerHTML='<div class=\'thumb ph\'>${esc(initials(it.name))}</div>'">` : `<div class="thumb ph">${esc(initials(it.name))}</div>`}
+      <div class="rbody">
+        <div class="rname">${esc(it.name)} ${it.label ? `<span class="tag ${it.label === "NEW" ? "ok" : "up"}">${esc(it.label)}</span>` : ""}</div>
+        <div class="rmeta">by ${esc(it.author || "unknown")}</div>
+        <div class="rmeta" style="color:var(--y)">${stars(it.rating)} <span style="color:var(--muted)">${esc(String(it.rating || ""))} ${it.votes ? "(" + esc(it.votes) + " votes)" : ""}</span></div>
+      </div>
+      <div class="rright">${mhButton(it)}</div>
+    </div>`).join("") || `<div class="empty">None of the ${MH.items.length} loaded mods match. Press LOAD MORE to look further.</div>`)
+    + (MH.page + 1 < MH.pages ? `<div style="text-align:center;margin:10px 0 18px"><button class="btn" id="mhmore"${MH.loading ? " disabled" : ""}>${MH.loading ? "Loading..." : "Load more (page " + (MH.page + 2) + " of " + MH.pages + ")"}</button></div>` : ""));
+  el.scrollTop = scroll;
+}
+async function selectMh(id){
+  MH.sel = id; renderMhList(); renderMhSide();
+  if (!MH.info[id]) { const r = await api("/api/modhubmod?id=" + encodeURIComponent(id)); if (r && r.ok) { MH.info[id] = r.mod; if (MH.sel === id) { renderMhSide(); renderMhList(); } } }
+}
+function renderMhSide(){
+  const side = $("#mhside");
+  const it = MH.items.find(x => x.id === MH.sel);
+  if (!it) { side.classList.remove("on"); return; }
+  side.classList.add("on");
+  const m = MH.info[it.id];
+  const e = mhLocal(it);
+  const mods = (S && S.mods) || [];
+  let status = `<span class="s-unknown">Not installed.</span>`;
+  if (mhBusy(it.id)) status = `<span class="s-warn">Waiting for the download: press DOWNLOAD on the ModHub page in your browser. FREEDOM installs it when it lands in your Downloads folder.</span>`;
+  else if (e && m && m.version && e.version && m.version !== e.version) status = `<span class="s-warn">Installed ${esc(e.version)}: version ${esc(m.version)} is on ModHub.</span>`;
+  else if (e) status = `<span class="s-${esc(e.status)}">Installed${e.version ? " (" + esc(e.version) + ")" : ""}: ${esc(e.statusText)}</span>`;
+  const req = m ? (m.required || []) : [];
+  const reqHtml = req.length ? req.map(r => { const have = mods.some(x => x.key === r.key); return `<div class="req"><span class="k ${have ? "s-ok" : "s-error"}">${have ? "OK" : "NEEDED"}</span><span>${esc(r.name)}${r.author ? " (by " + esc(r.author) + ")" : ""}${have ? "" : " · download it from the same ModHub page"}</span></div>`; }).join("") : (m ? `<div class="note">No other mods needed.</div>` : `<div class="note">Looking...</div>`);
+  setHtml(side, `
+    <a class="close" data-closeside="mh">‹ Close</a>
+    ${m && m.screenshots && m.screenshots.length ? `<img class="hero" src="${esc(m.screenshots[0])}" alt="">` : it.thumb ? `<img class="hero" style="object-fit:contain" src="${esc(it.thumb)}" alt="">` : ""}
+    <h2>${esc(it.name)}</h2>
+    <div class="meta">by ${esc(it.author || "unknown")}${m ? "  ·  version " + esc(m.version) + "  ·  " + esc(m.size) + "<br>" + esc(m.category) + "  ·  released " + esc(m.released) + (m.platform ? "  ·  " + esc(m.platform) : "") : ""}</div>
+    <div class="btns">${mhButton(it)}<button class="btn" data-mhopen="${esc(it.id)}">Open on ModHub</button>${e ? `<button class="btn" data-showinst="${esc(e.key)}">Show installed</button>` : ""}</div>
+    <div style="font-size:.86rem">${status}</div>
+    <h3>Required mods</h3>${reqHtml}
+    <h3>About</h3><div class="desc">${m ? esc(m.description || "No description.") : "Looking..."}</div>
+    ${m && m.screenshots && m.screenshots.length > 1 ? `<h3>Screenshots</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${m.screenshots.slice(1).map(s => `<img src="${esc(s)}" alt="" loading="lazy" style="width:100%;border-radius:4px">`).join("")}</div>` : ""}`);
+}
+async function mhInstall(btn){
+  const id = btn.dataset.mhinstall;
+  if (btn.disabled || btn.dataset.busy) return;
+  const it = MH.items.find(x => x.id === id) || { id, name: "This mod" };
+  if (btn.dataset.mhre && !confirm(it.name + " is already installed.\n\nDownload and install it again?")) return;
+  btn.disabled = true; btn.dataset.busy = "1"; btn.textContent = "Opening ModHub...";
+  try { await act("/api/modhubinstall", { id, required: true }); } finally { delete btn.dataset.busy; }
+  renderMhList(); if (MH.sel) renderMhSide();
 }
 
 /* ---------------- installed ---------------- */
@@ -802,7 +967,7 @@ function renderSettings(){
     <div class="line"><input type="checkbox" id="s-live" ${S.live && S.live.on ? "checked" : ""}><label for="s-live">Show when Slanger is live (checks his Twitch, Kick, YouTube and TikTok pages every 2 minutes while this window is open)</label></div>
     <div class="line"><input type="range" id="s-text" min="80" max="140" step="5" value="${+st.textSize||100}"><span>Text size <b id="s-textv">${+st.textSize||100}</b>%</span></div>
     <div class="line"><button class="btn" id="s-data">Open my settings folder</button><button class="btn" id="s-quit">Close FREEDOM Mod Manager</button></div>
-    <p class="note">FREEDOM Mod Manager ${esc(S.app.version)}. It sends nothing about you anywhere: it asks Nexus Mods for the list of mods and their versions, asks the Steam Workshop for its list of Dirt Town items when you open that tab, and (if switched on above) looks at Slanger's channel pages to see if he is live. Switched-off mods are renamed with a _ in front (the loader skips those); uninstalled mods go to the Recycle Bin.</p>
+    <p class="note">FREEDOM Mod Manager ${esc(S.app.version)}. It sends nothing about you anywhere: it asks Nexus Mods for the list of mods and their versions, asks the Steam Workshop for its list of Dirt Town items when you open that tab, reads the GIANTS ModHub pages when you open the ModHub tab (Farming Simulator 25), and (if switched on above) looks at Slanger's channel pages to see if he is live. Switched-off mods are renamed with a _ in front (the loader skips those); uninstalled mods go to the Recycle Bin.</p>
   </div>`;
 }
 
@@ -813,6 +978,7 @@ function show(v){
   document.querySelectorAll(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + v));
   if (v === "browse") { if (!CAT.length) loadCatalog(false); else renderBrowseList(); }
   if (v === "workshop") { if (!WS.items.length && !WS.loading) loadWorkshop(true); else renderWsList(); }
+  if (v === "modhub") { if (!MH.items.length && !MH.loading) loadModHub(true); else renderMhList(); }
   if (v === "installed" && S) renderInstalled();
   if (v === "downloads" && S) renderJobs();
   if (v === "loader") loadLoader();
@@ -821,6 +987,8 @@ function show(v){
 $("#gamepick").addEventListener("change", async e => {
   const id = e.target.value; e.target.blur();
   CAT = []; modInfo = {}; cfgCache = {}; selMod = 0; selKey = ""; lastCode = "";
+  MH.gen++; MH.items = []; MH.info = {}; MH.sel = ""; MH.loading = false; $("#mhside").classList.remove("on");
+  WS.gen++; WS.items = []; WS.sel = ""; WS.loading = false; $("#wside").classList.remove("on");
   $("#blist").innerHTML = `<div class="empty">Loading the mods on Nexus...</div>`; $("#bside").classList.remove("on"); $("#iside").classList.remove("on");
   await act("/api/game", { id });
   loadCatalog(false);
@@ -838,6 +1006,19 @@ $("#wrefresh").addEventListener("click", () => loadWorkshop(true, true));
 document.querySelectorAll("[data-wt]").forEach(c => c.addEventListener("click", () => {
   WS.type = c.dataset.wt; document.querySelectorAll("[data-wt]").forEach(x => x.classList.toggle("on", x === c)); loadWorkshop(true);
 }));
+$("#mhcat").addEventListener("change", () => { MH.sel = ""; $("#mhside").classList.remove("on"); loadModHub(true); });
+$("#mhq").addEventListener("input", renderMhList);
+$("#mhrefresh").addEventListener("click", () => loadModHub(true, true));
+document.addEventListener("click", e => {
+  const ins = e.target.closest("[data-mhinstall]"); if (ins) { e.stopPropagation(); mhInstall(ins); return; }
+  const op = e.target.closest("[data-mhopen]"); if (op) { api("/api/open", { what: "modhub", id: op.dataset.mhopen }); return; }
+});
+$("#mhlist").addEventListener("click", e => {
+  if (e.target.closest("#mhmore")) { loadModHub(false); return; }
+  if (e.target.closest("[data-mhinstall]")) return;
+  const row = e.target.closest("[data-mhid]"); if (!row) return;
+  selectMh(row.dataset.mhid);
+});
 $("#wlist").addEventListener("click", e => {
   if (e.target.closest("#wmore")) { loadWorkshop(false); return; }
   if (e.target.closest("[data-wsopen]")) return;   // the Steam button opens Steam (handled below)
@@ -907,7 +1088,7 @@ document.addEventListener("click", async e => {
   if (d.cfgfile !== undefined) { api("/api/open", { what: "config", file: d.cfgfile }); return; }
   if (d.link !== undefined) { const id = d.id || ($("#linkid") && $("#linkid").value.trim()); if (!id) { toast("Type the Nexus mod number or its page address.", true); return; } act("/api/link", { key: d.link, id: /^\d+$/.test(id) ? +id : id }); return; }
   if (d.unlink !== undefined) { act("/api/unlink", { key: d.unlink }); return; }
-  if (d.closeside) { if (d.closeside === "b") { selMod = 0; renderBrowseList(); $("#bside").classList.remove("on"); } else if (d.closeside === "w") { WS.sel = ""; renderWsList(); $("#wside").classList.remove("on"); } else { selKey = ""; renderInstalled(); } return; }
+  if (d.closeside) { if (d.closeside === "b") { selMod = 0; renderBrowseList(); $("#bside").classList.remove("on"); } else if (d.closeside === "w") { WS.sel = ""; renderWsList(); $("#wside").classList.remove("on"); } else if (d.closeside === "mh") { MH.sel = ""; renderMhList(); $("#mhside").classList.remove("on"); } else { selKey = ""; renderInstalled(); } return; }
   if (d.dismiss !== undefined) { act("/api/dismiss", { id: d.dismiss }); return; }
   if (d.showinst !== undefined) { show("installed"); selectKey(d.showinst); return; }
   if (d.goto) { show(d.goto); return; }

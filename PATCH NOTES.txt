@@ -14,6 +14,13 @@ v1.8.0 - Ready for the Dirt Town December 13 update (vehicle mods on the Steam W
 - FREEDOM never moves or deletes Steam's or the game's Workshop folders: unsubscribe on Steam for those.
 - Install button: shows "Installing..." while it works, and asks before reinstalling a mod you already have.
 - Every switch on/off is written to data\fmm.log, and the start line shows the game and profile folders again.
+- Farming Simulator 25: new MODHUB tab (FS25 has no Steam Workshop). Browse GIANTS ModHub, the official
+  FS25 mod site, inside FREEDOM: latest, top downloaded, official, crossplay, maps by region, tractors,
+  trucks, harvesters, tools, placeables and more. Ratings, NEW/UPDATE badges, description, screenshots,
+  version and size, and the other mods each one needs. The filter box searches the mods already loaded.
+  INSTALL opens the mod's ModHub page: press DOWNLOAD there and FREEDOM puts it in your mods folder by
+  itself (also when the browser names it "(1)"). Shows Installed or Update for mods you already have.
+- Mods installed from ModHub say "GIANTS ModHub" in INSTALLED.
 
 v1.7.0
 - Installing a new mod loader now removes all its old versions by itself: old mods\mod_loader folders
