@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FREEDOM Mod Manager</title>
+<link rel="icon" href="/icon.png">
+<style>
+:root{
+  --bg:#0b0908; --bg2:#120e0c; --panel:#1a1412; --panel2:#241c18; --line:#36291f; --line2:#4a372b;
+  --text:#f1e8de; --muted:#ab9b8f; --dim:#76665b;
+  --y:#ff8a1e; --y2:#ffb04d; --yd:#c25a10; --red:#ff4f3a; --green:#6cc26d; --blue:#6fb3f2; --orange:#ff9d3d;
+  --fire:linear-gradient(180deg,#ffbe55 0%,#ff8a1e 55%,#e2531a 100%);
+  --head:"Bahnschrift","DIN Alternate","Arial Narrow",system-ui,sans-serif;
+  --body:"Segoe UI",system-ui,-apple-system,sans-serif;
+  --mono:"Cascadia Mono","Consolas",monospace;
+}
+*{box-sizing:border-box}
+html{font-size:15px}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--body);height:100vh;display:flex;flex-direction:column;overflow:hidden}
+button{font:inherit;color:inherit}
+a{color:var(--blue);cursor:pointer;text-decoration:none}
+a:hover{text-decoration:underline}
+.stripe{height:4px;flex:none;background:linear-gradient(90deg,#2a0a00,#e2531a 25%,#ffbe55 50%,#e2531a 75%,#2a0a00)}
+header{flex:none;display:flex;align-items:center;gap:16px;padding:10px 22px 8px;background:radial-gradient(ellipse 60% 140% at 12% 100%,#3a1406 0%,transparent 70%),var(--bg2)}
+.logo{height:74px;flex:none;filter:drop-shadow(0 0 10px #ff6a1a55)}
+.wordmark{height:46px;display:block;filter:drop-shadow(0 2px 6px #000)}
+.brandrow{display:flex;align-items:flex-end;gap:12px}
+.brandrow .mm{font-family:var(--head);font-weight:700;letter-spacing:.18em;font-size:1rem;color:var(--y2);padding-bottom:6px}
+.brandrow .by{height:20px;margin-bottom:8px;opacity:.95}
+.brand h1{margin:0;font-family:var(--head);font-weight:700;font-size:1.65rem;letter-spacing:.04em;line-height:1}
+.brand h1 span{color:var(--y)}
+.brand .sub{color:var(--muted);font-size:.8rem;margin-top:5px}
+.sp{flex:1}
+.gamepick{display:flex;align-items:center;gap:8px;margin-right:18px}
+.gamepick label{font-family:var(--head);letter-spacing:.12em;font-size:.78rem;color:var(--muted)}
+.gamepick select{font-family:var(--head);font-size:1rem;letter-spacing:.04em;padding:8px 12px;border-color:#7a4a22;background:#1c120c;color:var(--y2);min-width:230px}
+.gamechip{display:flex;align-items:center;gap:8px;font-size:.85rem;color:var(--muted)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--dim)}
+.dot.on{background:var(--green);box-shadow:0 0 8px var(--green)}
+nav{flex:none;display:flex;gap:4px;padding:0 22px;background:var(--bg2);border-bottom:1px solid var(--line)}
+nav button{background:none;border:0;padding:11px 16px 10px;font-family:var(--head);font-size:.95rem;letter-spacing:.06em;color:var(--muted);cursor:pointer;border-bottom:3px solid transparent;text-transform:uppercase}
+nav button:hover{color:var(--text)}
+nav button.on{color:var(--y);border-bottom-color:var(--y)}
+nav .watchtab{color:var(--y2)}
+nav .badge{display:inline-block;min-width:18px;padding:0 5px;margin-left:6px;border-radius:9px;background:var(--panel2);color:var(--text);font-size:.72rem;line-height:18px;text-align:center}
+nav .badge.hot{background:var(--y);color:#111}
+main{flex:1;min-height:0;display:flex;flex-direction:column;padding:14px 22px 0}
+#msgs{flex:none}
+.msg{display:flex;gap:12px;align-items:flex-start;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:6px;padding:10px 14px;margin-bottom:10px;font-size:.88rem}
+.msg.warn{border-left-color:var(--orange)} .msg.good{border-left-color:var(--green)}
+.msg b{display:block;font-family:var(--head);letter-spacing:.03em;font-size:.95rem;margin-bottom:2px}
+.msg .x{margin-left:auto;background:none;border:0;color:var(--muted);cursor:pointer;font-size:1.1rem;line-height:1}
+.view{flex:1;min-height:0;display:none;flex-direction:column}
+.view.on{display:flex}
+.toolbar{flex:none;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+input[type=text],input[type=password],input[type=search],select{background:var(--bg2);border:1px solid var(--line2);color:var(--text);border-radius:5px;padding:7px 10px;font:inherit;font-size:.9rem;outline:none}
+input:focus,select:focus{border-color:var(--y)}
+.btn{background:var(--panel2);border:1px solid var(--line2);border-radius:5px;padding:7px 13px;font-family:var(--head);font-size:.85rem;letter-spacing:.05em;text-transform:uppercase;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--y);color:var(--y2)}
+.btn.y{background:var(--fire);border-color:#ff8a1e;color:#1a0b02;font-weight:700}
+.btn.y:hover{background:var(--y2);color:#1a0b02}
+.btn.red{color:var(--red);border-color:#6b3a33}
+.btn.red:hover{background:var(--red);color:#fff;border-color:var(--red)}
+.btn.green{background:#2f5f33;border-color:#3f7d44}
+.btn:disabled{opacity:.45;cursor:default;border-color:var(--line2);color:var(--muted)}
+.chip{background:var(--bg2);border:1px solid var(--line2);border-radius:14px;padding:5px 12px;font-size:.82rem;cursor:pointer}
+.chip.on{background:var(--y);color:#111;border-color:var(--y);font-weight:600}
+.note{color:var(--muted);font-size:.82rem}
+.split{flex:1;min-height:0;display:flex;gap:14px}
+.list{flex:1;min-width:0;overflow:auto;padding-right:4px;padding-bottom:14px}
+.side{width:42%;max-width:640px;min-width:360px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 18px;margin-bottom:14px;display:none}
+.side.on{display:block}
+.close{float:right;font-size:.85rem}
+/* browse rows */
+.row{display:flex;gap:14px;align-items:flex-start;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:11px;margin-bottom:9px;cursor:pointer;transition:border-color .1s}
+.row:hover{border-color:var(--line2)}
+.row.sel{border-color:var(--y);box-shadow:inset 3px 0 0 var(--y)}
+.thumb{width:150px;height:84px;border-radius:5px;object-fit:cover;background:#0e1013 center/cover;flex:none}
+.thumb.ph{display:flex;align-items:center;justify-content:center;font-family:var(--head);font-weight:700;color:#ffcf8a;font-size:1.7rem;letter-spacing:.04em;text-shadow:0 2px 8px #000;background:radial-gradient(circle at 30% 120%,#ff7a1a99,transparent 60%),linear-gradient(135deg,#2a120a,#120c0a);border:1px solid #4a2a18;position:relative;overflow:hidden}
+.thumb.ph::after{content:"";position:absolute;right:-8px;bottom:-10px;width:56px;height:66px;background:url(/shield.png) center/contain no-repeat;opacity:.22}
+.rbody{flex:1;min-width:0}
+.rname{font-family:var(--head);font-size:1.08rem;font-weight:600;letter-spacing:.02em}
+.rmeta{color:var(--muted);font-size:.78rem;margin:2px 0 5px}
+.rsum{font-size:.86rem;line-height:1.4;color:#d6d2c9;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rright{width:150px;flex:none;text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:5px}
+.stat{font-size:.78rem;color:var(--muted)} .stat b{color:var(--text);font-weight:600}
+.tag{display:inline-block;border:1px solid currentColor;border-radius:3px;padding:1px 6px;font-size:.68rem;font-family:var(--head);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.tag.ok{color:var(--green)} .tag.up{color:var(--y)} .tag.warn{color:var(--orange)} .tag.err{color:var(--red)} .tag.core{color:var(--blue)}
+/* installed rows */
+.irow{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:10px 12px;margin-bottom:7px;cursor:pointer}
+.irow:hover{border-color:var(--line2)}
+.irow.sel{border-color:var(--y);box-shadow:inset 3px 0 0 var(--y)}
+.irow.off{opacity:.62}
+.tgl{width:40px;height:22px;border-radius:11px;background:#3a3f47;position:relative;flex:none;border:0;cursor:pointer}
+.tgl::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#aab;transition:left .12s}
+.tgl.on{background:var(--y)} .tgl.on::after{left:21px;background:#141414}
+.coretag{width:40px;flex:none;text-align:center}
+.iname{font-family:var(--head);font-size:1rem;font-weight:600;letter-spacing:.02em}
+.iname small{font-family:var(--body);font-weight:400;color:var(--muted);font-size:.75rem;margin-left:6px}
+.istat{font-size:.78rem;margin-top:2px}
+.s-ok{color:var(--green)} .s-warn{color:var(--orange)} .s-error{color:var(--red)} .s-off{color:var(--dim)} .s-new{color:var(--blue)} .s-unknown{color:var(--muted)}
+.inex{margin-left:auto;text-align:right;font-size:.78rem;flex:none;max-width:240px}
+.where{font-size:.68rem;color:var(--dim);font-family:var(--head);letter-spacing:.05em;text-transform:uppercase}
+/* detail */
+.side h2{font-family:var(--head);margin:6px 0 4px;font-size:1.45rem;letter-spacing:.02em}
+.side h3{font-family:var(--head);font-size:.82rem;letter-spacing:.1em;color:var(--y);text-transform:uppercase;margin:20px 0 8px;border-bottom:1px solid var(--line);padding-bottom:5px}
+.hero{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#0e1013;display:block}
+.meta{color:var(--muted);font-size:.82rem;line-height:1.6}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 6px}
+.desc{font-size:.88rem;line-height:1.5;color:#d6d2c9;white-space:pre-wrap}
+.req{display:flex;gap:10px;font-size:.85rem;margin:5px 0}
+.req .k{width:42px;flex:none;font-family:var(--head);font-size:.78rem;letter-spacing:.05em}
+.file{display:flex;justify-content:space-between;gap:10px;font-size:.84rem;padding:7px 0;border-bottom:1px dashed var(--line)}
+.file .fv{color:var(--muted);font-size:.78rem}
+.setting{margin:10px 0 14px}
+.setting label{display:block;font-size:.86rem;font-weight:600;margin-bottom:4px}
+.setting .help{font-size:.76rem;color:var(--muted);margin-top:4px;line-height:1.4}
+.setting input{width:100%}
+.saved{color:var(--green);font-size:.75rem;margin-left:6px}
+.path{font-family:var(--mono);font-size:.74rem;color:var(--muted);word-break:break-all}
+/* jobs */
+.job{display:flex;gap:14px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:11px 13px;margin-bottom:8px}
+.jicon{width:54px;height:40px;border-radius:5px;background:var(--panel2);display:flex;align-items:center;justify-content:center;font-family:var(--head);color:var(--dim);flex:none;font-size:.85rem}
+.bar{height:5px;background:var(--bg2);border-radius:3px;margin-top:6px;overflow:hidden;width:280px}
+.bar i{display:block;height:100%;background:var(--y)}
+/* loader */
+.kv{display:grid;grid-template-columns:200px 1fr;gap:6px 14px;font-size:.88rem;margin-bottom:12px}
+.kv div:nth-child(odd){color:var(--muted)}
+.logbox{flex:1;min-height:160px;overflow:auto;background:#0d0f12;border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-family:var(--mono);font-size:.76rem;line-height:1.5;white-space:pre;margin-bottom:14px}
+.logbox .bad{color:var(--red)} .logbox .meh{color:var(--orange)}
+.notice{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--orange);border-radius:6px;padding:9px 12px;font-size:.84rem;white-space:pre-wrap;margin-bottom:8px}
+/* settings */
+.form{overflow:auto;padding-bottom:20px;max-width:900px}
+.sec{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 18px;margin-bottom:12px}
+.sec h3{font-family:var(--head);font-size:.9rem;letter-spacing:.1em;color:var(--y);text-transform:uppercase;margin:0 0 10px}
+.sec p{font-size:.86rem;line-height:1.5;color:#d6d2c9;margin:6px 0}
+.line{display:flex;gap:10px;align-items:center;margin:8px 0;font-size:.88rem}
+.line input[type=text],.line input[type=password]{flex:1}
+input[type=checkbox],input[type=radio]{accent-color:var(--y);width:16px;height:16px}
+input[type=range]{accent-color:var(--y);width:220px}
+.streams{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-bottom:14px}
+.stream{background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--c);border-radius:8px;padding:18px 18px 16px;display:flex;flex-direction:column;gap:6px;box-shadow:inset 0 30px 60px -40px var(--c)}
+.sname{font-family:var(--head);font-weight:700;font-size:1.4rem;letter-spacing:.12em;color:var(--c)}
+.shandle{font-family:var(--mono);font-size:.8rem;color:var(--text)}
+.sdesc{font-size:.85rem;color:var(--muted);flex:1;margin-bottom:8px}
+.sbtn{border-color:var(--c);color:var(--text);align-self:flex-start}
+.sbtn:hover{background:var(--c);color:#0b0908;border-color:var(--c)}
+.fsnote{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--y);border-radius:6px;padding:8px 12px;font-size:.84rem;color:var(--muted);margin-bottom:10px}
+.donate{display:flex;gap:18px;align-items:center;background:linear-gradient(90deg,#2a1206,var(--panel));border:1px solid #6a3a18;border-radius:8px;padding:18px 20px;margin-bottom:12px;box-shadow:0 0 24px #ff6a1a22}
+.dtitle{font-family:var(--head);font-weight:700;font-size:1.35rem;letter-spacing:.12em;color:var(--y2)}
+.dbtn{font-size:1rem;padding:12px 22px}
+.coffee{background:none;border:1px solid #7a4a22;color:var(--y2);border-radius:6px;padding:9px 14px;font-family:var(--head);letter-spacing:.06em;cursor:pointer;margin-right:12px}
+.coffee:hover{background:var(--fire);color:#1a0b02;border-color:#ff8a1e}
+.livetag{margin-left:10px;vertical-align:middle;font-size:.72rem;letter-spacing:.1em}
+.livetag.on{display:inline-block;background:#e8173a;color:#fff;border-radius:4px;padding:3px 8px;font-weight:700;box-shadow:0 0 12px #ff2a4a;animation:pulse 1.4s infinite}
+.livetag.off{color:var(--dim);font-weight:400}
+.stream.islive{border-color:#e8173a;box-shadow:inset 0 30px 60px -40px var(--c),0 0 22px #ff2a4a55}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
+.livepill{display:none;align-items:center;gap:8px;background:#2a0a10;border:1px solid #e8173a;color:#fff;border-radius:16px;padding:6px 14px;margin-right:16px;font-family:var(--head);letter-spacing:.08em;font-size:.85rem;cursor:pointer;box-shadow:0 0 14px #ff2a4a55}
+.livepill .ld{width:9px;height:9px;border-radius:50%;background:#ff2a4a;box-shadow:0 0 8px #ff2a4a;animation:pulse 1.4s infinite}
+nav .livenav{display:inline-block;margin-left:7px;background:#e8173a;color:#fff;border-radius:3px;font-size:.66rem;padding:1px 5px;vertical-align:2px;animation:pulse 1.4s infinite}
+footer{flex:none;display:flex;align-items:center;gap:14px;padding:10px 22px;background:var(--bg2);border-top:1px solid var(--line);font-size:.84rem;color:var(--muted)}
+.play{background:var(--fire);color:#1a0b02;box-shadow:0 0 18px #ff6a1a44;border:0;border-radius:6px;padding:10px 26px;font-family:var(--head);font-weight:700;font-size:1rem;letter-spacing:.08em;cursor:pointer}
+.play:hover{background:var(--y2)}
+.play.running{background:var(--panel2);color:var(--green);cursor:default}
+#toast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:#0d0f12;border:1px solid var(--line2);border-left:4px solid var(--y);padding:10px 16px;border-radius:6px;font-size:.88rem;max-width:70%;display:none;z-index:9;box-shadow:0 8px 30px #0009}
+#toast.err{border-left-color:var(--red)}
+#drop{position:fixed;inset:0;background:#141619e6;border:4px dashed var(--y);display:none;align-items:center;justify-content:center;font-family:var(--head);font-size:2rem;color:var(--y);z-index:10}
+.empty{color:var(--muted);text-align:center;padding:50px 20px;font-size:.92rem}
+::-webkit-scrollbar{width:10px;height:10px} ::-webkit-scrollbar-thumb{background:#3a4049;border-radius:5px} ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div class="stripe"></div>
+<header>
+  <img class="logo" src="/shield.png" alt="">
+  <div class="brand">
+    <h1 style="margin:0"><div class="brandrow"><img class="wordmark" src="/freedom.png" alt="FREEDOM"><span class="mm">MOD MANAGER</span><img class="by" src="/slanger.png" alt="SLANGER"></div></h1>
+    <div class="sub" id="sub">Dirt Town mod manager</div>
+  </div>
+  <div class="sp"></div>
+  <button class="livepill" id="livepill"><span class="ld"></span><span id="livepilltext">SLANGER IS LIVE</span></button>
+  <div class="gamepick"><label for="gamepick">GAME</label><select id="gamepick"></select></div>
+  <div class="gamechip"><span class="dot" id="gdot"></span><span id="gtext">Dirt Town is not running</span></div>
+</header>
+<nav id="nav">
+  <button data-v="browse" class="on">Browse Nexus</button>
+  <button data-v="installed">Installed <span class="badge" id="b-inst">0</span></button>
+  <button data-v="downloads">Downloads <span class="badge" id="b-dl">0</span></button>
+  <button data-v="multi">Multiplayer</button>
+  <button data-v="loader">Mod Loader</button>
+  <button data-v="watch" class="watchtab">Watch Slanger</button>
+  <button data-v="settings">Settings</button>
+</nav>
+<main>
+  <div id="msgs"></div>
+
+  <!-- BROWSE -->
+  <section class="view on" id="v-browse">
+    <div class="toolbar">
+      <input type="search" id="q" placeholder="Search Dirt Town mods..." style="width:300px">
+      <select id="sort">
+        <option value="endorsements">Most endorsed</option>
+        <option value="downloads">Most downloaded</option>
+        <option value="updated">Recently updated</option>
+        <option value="created">Newest</option>
+        <option value="name">Name</option>
+      </select>
+      <span class="chip" id="onlyInst">Installed only</span>
+      <button class="btn" id="refresh">Refresh</button>
+      <span class="note" id="bcount"></span>
+    </div>
+    <div class="fsnote" id="bnote" style="display:none"></div>
+    <div class="split">
+      <div class="list" id="blist"><div class="empty">Loading the mods on Nexus...</div></div>
+      <div class="side" id="bside"></div>
+    </div>
+  </section>
+
+  <!-- INSTALLED -->
+  <section class="view" id="v-installed">
+    <div class="toolbar">
+      <input type="search" id="fq" placeholder="Filter installed mods..." style="width:240px">
+      <span class="chip on" data-f="all">All</span>
+      <span class="chip" data-f="updates">Updates</span>
+      <span class="chip" data-f="problems">Problems</span>
+      <span class="chip" data-f="off">Off</span>
+      <button class="btn" id="chk">Check for updates</button>
+      <span class="sp"></span>
+      <button class="btn" id="fromfile">Install from file...</button>
+      <button class="btn" id="openmods">Open mods folder</button>
+      <button class="btn" id="rescan">Rescan</button>
+      <button class="btn red" id="uninstallall">Uninstall all</button>
+      <select id="profiles"><option value="">Profiles...</option></select>
+      <input type="file" id="file" accept=".zip,.rar,.7z" style="display:none">
+    </div>
+    <div class="split">
+      <div class="list" id="ilist"></div>
+      <div class="side" id="iside"></div>
+    </div>
+  </section>
+
+  <!-- DOWNLOADS -->
+  <section class="view" id="v-downloads">
+    <div class="toolbar">
+      <button class="btn" id="clearjobs">Clear finished</button>
+      <button class="btn" id="opendl">Open Downloads folder</button>
+      <button class="btn" id="clearcache">Clear cache</button>
+      <span class="note">Press INSTALL on a mod, download it on Nexus, and it is installed here by itself. You can also drop a .zip anywhere on this window.</span>
+    </div>
+    <div class="list" id="jlist"></div>
+  </section>
+
+  <!-- MULTIPLAYER -->
+  <section class="view" id="v-multi">
+    <div class="form" style="max-width:1100px">
+      <p class="note" style="margin-top:0">Since the December update, Dirt Town downloads the host's own-format mods (and Workshop mods) by itself when you join: those show as AUTO here. Loader mods (code, maps, file edits) still have to match. The host shares a code; friends paste it to see what to install, update or switch off. To play together, the host presses HOST in Dirt Town and sends the game's join link as usual.</p>
+      <div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">
+        <div class="sec" style="flex:1;min-width:340px"><h3>Share my mods (host)</h3>
+          <p>Makes a code with the mods you have switched on, their versions and a fingerprint of their files. Send it to your friends (Discord, text...).</p>
+          <div class="btns"><button class="btn y" id="mkcode">Make my code</button><button class="btn" id="cpcode" disabled>Copy code</button><button class="btn" id="packmods">Pack mods for friends</button></div>
+          <div class="note">Pack mods for friends puts the mods you have on that are <b>not</b> on Nexus (like ones you made) into one zip in your Downloads folder, to send to your friends. Mods from Nexus they download themselves. Only share mods you are allowed to share.</div>
+          <div class="note" id="codeinfo"></div>
+          <textarea id="mycode" readonly style="width:100%;height:110px;margin-top:8px;background:var(--bg2);color:var(--text);border:1px solid var(--line2);border-radius:5px;font-family:var(--mono);font-size:.74rem;padding:8px;resize:vertical;display:none"></textarea>
+        </div>
+        <div class="sec" style="flex:1;min-width:340px"><h3>Match a host (friend)</h3>
+          <p>Paste the host's code and press Compare.</p>
+          <textarea id="hostcode" placeholder="FMM1-..." style="width:100%;height:110px;background:var(--bg2);color:var(--text);border:1px solid var(--line2);border-radius:5px;font-family:var(--mono);font-size:.74rem;padding:8px;resize:vertical"></textarea>
+          <div class="btns"><button class="btn y" id="compare">Compare</button><button class="btn" id="fixmatch" style="display:none">Switch mods on/off to match</button></div>
+        </div>
+      </div>
+      <div id="matchres"></div>
+    </div>
+  </section>
+
+  <!-- LOADER -->
+  <section class="view" id="v-loader">
+    <div style="overflow:auto;flex:1;display:flex;flex-direction:column;min-height:0">
+      <p class="note" style="margin-top:0;max-width:980px">The Dirt Town Mod Loader is one file, <b>version.dll</b>, next to dirttown.exe. It reads the mods folder, serves mods' game files, copies the game's own-format machines into your profile and runs code mods. The game's files are never changed. FREEDOM Mod Manager works with it: it reads its log to tell you, in plain words, what loaded and what did not.</p>
+      <div style="display:flex;gap:24px;align-items:flex-start">
+        <div class="kv" id="lkv" style="flex:1"></div>
+        <div style="text-align:center;flex:none;width:200px">
+          <img src="/shield.png" alt="" style="height:170px;filter:drop-shadow(0 0 16px #ff6a1a66)">
+          <img src="/freedom.png" alt="FREEDOM" style="width:190px;display:block;margin:6px auto 2px">
+          <img src="/slanger.png" alt="SLANGER" style="height:20px">
+        </div>
+      </div>
+      <div class="btns" style="margin-top:0">
+        <button class="btn" id="repair">Repair</button>
+        <button class="btn" id="openlog">Open the log</button>
+        <button class="btn" id="copylog">Copy the log</button>
+        <button class="btn" id="sdk">SDK folder</button>
+        <button class="btn" id="loaderNexus">Loader on Nexus</button>
+      </div>
+      <h3 style="font-family:var(--head);letter-spacing:.1em;color:var(--y);font-size:.85rem;margin:14px 0 8px">OLD COPIES OF THE MOD LOADER</h3>
+      <div id="loldl"></div>
+      <h3 style="font-family:var(--head);letter-spacing:.1em;color:var(--y);font-size:.85rem;margin:14px 0 8px">NOTICES FROM THE LAST GAME START</h3>
+      <div id="lnotices"></div>
+      <div class="toolbar" style="margin-top:8px">
+        <b style="font-size:.88rem">modloader.log</b>
+        <select id="whichlog"><option value="loader">the loader's log</option><option value="run">the game's own log (last run)</option></select>
+        <input type="search" id="lfilter" placeholder="Filter lines..." style="width:220px">
+        <label class="note"><input type="checkbox" id="lprob"> Problems only</label>
+      </div>
+      <div class="logbox" id="logbox"></div>
+    </div>
+  </section>
+
+  <!-- WATCH -->
+  <section class="view" id="v-watch">
+    <div class="form" style="max-width:1100px">
+      <div style="display:flex;align-items:center;gap:26px;margin:6px 0 18px">
+        <img src="/shield.png" alt="" style="height:150px;filter:drop-shadow(0 0 18px #ff6a1a66)">
+        <div>
+          <img src="/freedom.png" alt="FREEDOM" style="height:64px;display:block">
+          <img src="/slanger.png" alt="SLANGER" style="height:26px;margin:6px 0 10px">
+          <div style="font-size:1rem;color:var(--muted);max-width:560px">Catch Slanger live: dirt, heavy machines, farming and mods. Follow on any of these to know when he goes live.</div>
+        </div>
+      </div>
+      <div class="streams">
+        <div class="stream" style="--c:#9146ff"><div class="sname">TWITCH<span class="livetag" id="live-twitch"></span></div><div class="shandle">twitch.tv/freedomslanger</div><div class="sdesc">Live streams and chat</div><button class="btn sbtn" data-stream="twitch">Watch on Twitch</button></div>
+        <div class="stream" style="--c:#53fc18"><div class="sname">KICK<span class="livetag" id="live-kick"></span></div><div class="shandle">kick.com/freedomslangergaming</div><div class="sdesc">Live streams on Kick</div><button class="btn sbtn" data-stream="kick">Watch on Kick</button></div>
+        <div class="stream" style="--c:#ff3b3b"><div class="sname">YOUTUBE<span class="livetag" id="live-youtube"></span></div><div class="shandle">youtube.com/@freedomslanger</div><div class="sdesc">Videos, past streams and highlights</div><button class="btn sbtn" data-stream="youtube">Watch on YouTube</button></div>
+        <div class="stream" style="--c:#25f4ee"><div class="sname">TIKTOK<span class="livetag" id="live-tiktok"></span></div><div class="shandle">tiktok.com/@freedomslangin</div><div class="sdesc">Clips and short videos</div><button class="btn sbtn" data-stream="tiktok">Watch on TikTok</button></div>
+      </div>
+      <div class="donate">
+        <div style="flex:1"><div class="dtitle">SUPPORT SLANGER</div><div class="sdesc" style="margin:4px 0 0">Enjoying FREEDOM Mod Manager or the streams? Buy Slanger a coffee. Every bit helps keep the streams and the mods going.</div><div class="shandle" style="margin-top:6px">Cash App: $BroadawayD</div></div>
+        <button class="btn y dbtn" data-stream="cashapp">&#9749; Buy me a coffee</button>
+      </div>
+      <p class="note">Each button opens in your web browser. The coffee button opens Slanger's Cash App page: you choose the amount and pay there.</p>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="view" id="v-settings">
+    <div class="form" id="sform"></div>
+  </section>
+</main>
+<footer>
+  <span id="fstatus">Dirt Town is not running.</span>
+  <span class="sp"></span>
+  <span id="fver"></span>
+  <button class="coffee" data-stream="cashapp" title="Opens Slanger's Cash App page">&#9749; SUPPORT SLANGER</button>
+  <button class="play" id="play">PLAY DIRT TOWN</button>
+</footer>
+<div id="toast"></div>
+<div id="drop">Drop a mod file to install it</div>
+
+<script>
+"use strict";
+const TOKEN = "__FMM_TOKEN__";
+let S = null;            // last /api/state
+let CAT = [];            // Nexus mods
+let catErr = "";
+let view = "browse", selMod = 0, selKey = "", ifilter = "all", onlyInst = false;
+let modInfo = {}, cfgCache = {}, loaderData = null;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function num(n){ n = +n || 0; if (n >= 1e6) return (n/1e6).toFixed(1)+"M"; if (n >= 1e3) return (n/1e3).toFixed(1)+"k"; return String(n); }
+function bytes(n){ n = +n || 0; if (n >= 1073741824) return (n/1073741824).toFixed(1)+" GB"; if (n >= 1048576) return (n/1048576).toFixed(1)+" MB"; if (n >= 1024) return Math.round(n/1024)+" KB"; return n+" B"; }
+function ago(iso){
+  if (!iso) return ""; const t = Date.parse(iso); if (isNaN(t)) return "";
+  const s = (Date.now() - t)/1000;
+  if (s < 50) return "just now"; if (s < 3600) return Math.round(s/60)+" min ago";
+  if (s < 86400) return Math.round(s/3600)+" h ago"; if (s < 86400*2) return "yesterday";
+  if (s < 86400*30) return Math.round(s/86400)+" days ago";
+  return new Date(t).toLocaleDateString();
+}
+function initials(n){ const w = String(n).replace(/\(.*?\)/g," ").split(/[^A-Za-z0-9]+/).filter(x => x && !/^(the|and|for|of|a|mod|dirt|town)$/i.test(x)); return (w.slice(0,2).map(x => /\d/.test(x) ? x.slice(0,4) : x[0]).join("") || "DT").toUpperCase(); }
+function day(iso){ const t = Date.parse(iso); return isNaN(t) ? "" : new Date(t).toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"}); }
+
+async function api(path, body){
+  const opt = { method: body === undefined ? "GET" : "POST", headers: { "X-FMM-Token": TOKEN } };
+  if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+  try {
+    const r = await fetch(path, opt);
+    const j = await r.json();
+    if (j && j.ok === false && j.error) { toast(j.error, true); }
+    return j;
+  } catch (e) { toast("FREEDOM Mod Manager is not running. Start it again from its shortcut.", true); return { ok:false }; }
+}
+let toastT = 0;
+function toast(t, err){ const el = $("#toast"); el.textContent = t; el.className = err ? "err" : ""; el.style.display = "block"; clearTimeout(toastT); toastT = setTimeout(() => el.style.display = "none", err ? 7000 : 4500); }
+async function act(path, body, after){ const r = await api(path, body); if (r && r.ok && r.message) toast(r.message); await refresh(); if (after) after(r); if (view === "multi" && lastCode && path === "/api/toggle") compareCode(); return r; }
+
+/* ---------------- state ---------------- */
+async function refresh(){
+  const r = await api("/api/state");
+  if (!r || !r.app) return;
+  S = r;
+  document.documentElement.style.fontSize = (15 * ((S.settings.textSize||100)/100)) + "px";
+  const g = S.game, cur = S.current || { kind: "dirttown", name: "Dirt Town", short: "DIRT TOWN" };
+  const gp = $("#gamepick");
+  if (gp !== document.activeElement) gp.innerHTML = (S.games||[]).map(x => `<option value="${esc(x.id)}"${x.id === cur.id ? " selected" : ""}>${esc(x.name)}</option>`).join("");
+  const dt = cur.kind === "dirttown";
+  document.querySelector('nav [data-v="multi"]').style.display = dt ? "" : "none";
+  document.querySelector('nav [data-v="loader"]').style.display = dt ? "" : "none";
+  if (!dt && (view === "multi" || view === "loader")) show("browse");
+  $("#q").placeholder = "Search " + cur.name + " mods...";
+  const bn = $("#bnote");
+  if (cur.kind === "fs") { bn.style.display = ""; bn.textContent = "Most Farming Simulator 25 mods are on GIANTS ModHub inside the game. Mods you get there land in the same mods folder, so they show up in INSTALLED too, where you can switch them on and off."; } else bn.style.display = "none";
+  $("#sub").textContent = [ "FREEDOM Mod Manager " + S.app.version,
+    g.version ? (cur.name + " " + g.version + " " + g.build + " (" + g.branch + ")") : (g.found ? cur.name + " found" : cur.name + " not found"),
+    S.modsOn + " mods on",
+    S.lastUpdateCheck ? ("updates checked " + ago(S.lastUpdateCheck)) : "" ].filter(Boolean).join("  ·  ");
+  $("#gdot").className = "dot" + (g.running ? " on" : "");
+  $("#gtext").textContent = cur.name + (g.running ? " is running" : " is not running");
+  $("#fstatus").textContent = g.running ? cur.name + " is running. Changes to mods load at the next game start." : (g.found ? cur.name + " is not running." : cur.name + " was not found: set its folder in Settings.");
+  const p = $("#play"); p.textContent = g.running ? "RUNNING" : "PLAY " + cur.short; p.className = "play" + (g.running ? " running" : "");
+  $("#fver").textContent = "";
+  const mods = S.mods || [];
+  const ups = mods.filter(m => m.nexus === "update").length;
+  const probs = mods.filter(m => m.status === "error" || m.status === "warn").length;
+  const bi = $("#b-inst"); bi.textContent = mods.filter(m => !m.core).length; bi.className = "badge" + (ups ? " hot" : "");
+  const active = (S.jobs||[]).filter(j => ["waiting","downloading","installing","deferred"].includes(j.state)).length;
+  const bd = $("#b-dl"); bd.textContent = active || (S.jobs||[]).length; bd.className = "badge" + (active ? " hot" : "");
+  document.querySelectorAll("[data-f]").forEach(c => {
+    const f = c.dataset.f, n = f === "all" ? mods.length : f === "updates" ? ups : f === "problems" ? probs : mods.filter(m => !m.enabled && !m.core).length;
+    c.textContent = ({all:"All",updates:"Updates",problems:"Problems",off:"Off"})[f] + " (" + n + ")";
+  });
+  renderMsgs();
+  renderLive();
+  if (view === "installed") renderInstalled();
+  if (view === "downloads") renderJobs();
+  if (view === "browse" && CAT.length) renderBrowseList();
+  if (view === "settings" && !document.activeElement.closest("#sform")) renderSettings();
+  renderProfiles();
+}
+
+const PLAT = { twitch: "Twitch", kick: "Kick", youtube: "YouTube", tiktok: "TikTok" };
+function renderLive(){
+  const L = S.live || {}; const liveOn = Object.keys(PLAT).filter(k => L[k] === true);
+  for (const k of Object.keys(PLAT)) {
+    const t = $("#live-" + k); if (!t) continue;
+    const card = t.closest(".stream");
+    if (!L.on) { t.className = "livetag"; t.textContent = ""; card.classList.remove("islive"); continue; }
+    if (L[k] === true) { t.className = "livetag on"; t.textContent = "LIVE NOW"; card.classList.add("islive"); }
+    else if (L[k] === false) { t.className = "livetag off"; t.textContent = "offline"; card.classList.remove("islive"); }
+    else { t.className = "livetag"; t.textContent = ""; card.classList.remove("islive"); }
+  }
+  const pill = $("#livepill");
+  if (liveOn.length) { pill.style.display = "inline-flex"; pill.dataset.stream = liveOn[0]; $("#livepilltext").textContent = "SLANGER IS LIVE ON " + liveOn.map(k => PLAT[k].toUpperCase()).join(" + "); }
+  else { pill.style.display = "none"; delete pill.dataset.stream; }
+  const nb = document.querySelector('nav [data-v="watch"]');
+  nb.innerHTML = "Watch Slanger" + (liveOn.length ? '<span class="livenav">LIVE</span>' : "");
+}
+function renderMsgs(){
+  $("#msgs").innerHTML = (S.messages||[]).slice(0,3).map(m =>
+    `<div class="msg ${esc(m.level)}"><div><b>${esc(m.title)}</b>${esc(m.text)}</div><button class="x" title="Dismiss" data-dismiss="${esc(m.id)}">×</button></div>`).join("");
+}
+
+/* ---------------- browse ---------------- */
+async function loadCatalog(force){
+  $("#bcount").textContent = force ? "Asking Nexus..." : "";
+  const r = await api("/api/browse" + (force ? "?refresh=1" : ""));
+  if (!r) return;
+  CAT = r.mods || []; catErr = r.error || "";
+  renderBrowseList();
+  if (selMod) renderBrowseSide();
+}
+function sortedCat(){
+  const q = $("#q").value.trim().toLowerCase(), s = $("#sort").value;
+  let list = CAT.filter(m => !q || (m.name + " " + m.summary + " " + m.author).toLowerCase().includes(q));
+  if (onlyInst) list = list.filter(m => m.installed || (m.isLoader && loaderOn()));
+  const k = { endorsements: m => -m.endorsements, downloads: m => -m.downloads, updated: m => -Date.parse(m.updated||0), created: m => -Date.parse(m.created||0), name: m => m.name.toLowerCase() }[s];
+  list.sort((a,b) => { const x = k(a), y = k(b); return x < y ? -1 : x > y ? 1 : 0; });
+  return list;
+}
+function loaderOn(){ const c = (S && S.mods || []).find(m => m.core); return c && c.status === "ok"; }
+function modButton(m, big){
+  if (m.isLoader) return loaderOn() ? `<span class="tag ok">Installed</span><button class="btn" data-install="${m.id}">Reinstall</button>` : `<button class="btn y" data-install="${m.id}">Install</button>`;
+  if (m.update) return `<span class="tag up">Update ${esc(m.version)}</span><button class="btn y" data-install="${m.id}">Update</button>`;
+  if (m.installed) return `<span class="tag ok">Installed</span><button class="btn" data-install="${m.id}">Reinstall</button>`;
+  const waiting = (S && S.jobs || []).some(j => j.nexusId === m.id && j.state === "waiting");
+  if (waiting) return `<span class="tag warn">Waiting for download</span><button class="btn" data-cancel="${m.id}">Cancel</button>`;
+  return `<button class="btn y" data-install="${m.id}">Install</button>`;
+}
+function renderBrowseList(){
+  const el = $("#blist");
+  if (!CAT.length) { el.innerHTML = `<div class="empty">${catErr ? esc(catErr) + "<br><br>Check your internet connection and press REFRESH." : "Loading the mods on Nexus..."}</div>`; $("#bcount").textContent = ""; return; }
+  const list = sortedCat();
+  $("#bcount").textContent = CAT.length + " mods on Nexus" + (list.length !== CAT.length ? ", " + list.length + " shown" : "") + "  ·  installs through the Nexus website";
+  const scroll = el.scrollTop;
+  el.innerHTML = list.map(m => `
+    <div class="row${m.id === selMod ? " sel" : ""}" data-mod="${m.id}">
+      ${m.thumb ? `<img class="thumb" loading="lazy" src="${esc(m.thumb)}" alt="" onerror="this.outerHTML='<div class=\'thumb ph\'>${esc(initials(m.name))}</div>'">` : `<div class="thumb ph">${esc(initials(m.name))}</div>`}
+      <div class="rbody">
+        <div class="rname">${esc(m.name)}</div>
+        <div class="rmeta">by ${esc(m.author || "unknown")}  ·  v${esc(m.version)}  ·  updated ${esc(ago(m.updated))}</div>
+        <div class="rsum">${esc(m.summary)}</div>
+      </div>
+      <div class="rright">
+        <div class="stat"><b>${num(m.downloads)}</b> downloads</div>
+        <div class="stat"><b>${num(m.endorsements)}</b> endorsements</div>
+        ${modButton(m)}
+      </div>
+    </div>`).join("") || `<div class="empty">No mod matches.</div>`;
+  el.scrollTop = scroll;
+}
+async function selectMod(id){
+  selMod = id; renderBrowseList(); renderBrowseSide();
+  if (!modInfo[id]) { const r = await api("/api/modinfo?id=" + id); if (r) { modInfo[id] = r; if (selMod === id) renderBrowseSide(); } }
+}
+function renderBrowseSide(){
+  const side = $("#bside");
+  const m = CAT.find(x => x.id === selMod) || (modInfo[selMod] && modInfo[selMod].mod);
+  if (!m) { side.classList.remove("on"); return; }
+  side.classList.add("on");
+  const info = modInfo[selMod];
+  let status = "";
+  if (m.isLoader) status = loaderOn() ? `<span class="s-ok">Installed: the mod loader is in place.</span>` : `<span class="s-error">Not installed.</span>`;
+  else if (m.update) status = `<span class="s-warn">Installed ${esc(m.installedVersion)}: version ${esc(m.version)} is on Nexus.</span>`;
+  else if (m.installed) status = `<span class="s-ok">Installed and up to date (${esc(m.installedVersion || m.version)}).</span>`;
+  const reqs = info ? info.requirements.map(r => `<div class="req"><span class="k ${r.ok === true ? "s-ok" : r.ok === false ? "s-error" : "s-unknown"}">${r.ok === true ? "OK" : r.ok === false ? "NEEDED" : "NOTE"}</span><span>${esc(r.text)}${r.install ? ` <a data-install="${r.install}">install it</a>` : ""}</span></div>`).join("") : `<div class="note">Looking...</div>`;
+  const files = info ? (info.files.length ? info.files.map(f => `<div class="file"><div><b>${esc(f.name)}</b> <span class="tag">${esc(f.category)}</span><div class="fv">${esc(f.version)}  ·  ${esc(day(f.date))}  ·  ${bytes(f.size)}</div></div></div>`).join("") : `<div class="note">${esc(info.filesNote || "No files listed.")}</div>`) : "";
+  side.innerHTML = `
+    <a class="close" data-closeside="b">‹ Close</a>
+    ${m.picture ? `<img class="hero" src="${esc(m.picture)}" alt="">` : ""}
+    <h2>${esc(m.name)}</h2>
+    <div class="meta">by ${esc(m.author || "unknown")}  ·  version ${esc(m.version)}  ·  ${num(m.downloads)} downloads  ·  ${num(m.endorsements)} endorsements<br>Added ${esc(day(m.created))}  ·  updated ${esc(ago(m.updated))}  ·  Nexus mod ${m.id}</div>
+    <div class="btns">${modButton(m, true)}<button class="btn" data-nexus="${m.id}">Open on Nexus</button>${m.installed ? `<button class="btn" data-showinst="${esc(m.installed)}">Show installed</button>` : ""}</div>
+    <div style="font-size:.86rem">${status}</div>
+    <h3>Requirements</h3>${reqs}
+    <h3>About</h3><div class="desc">${esc(m.summary)}</div>
+    <h3>Files</h3>${files}`;
+}
+
+/* ---------------- installed ---------------- */
+function filteredMods(){
+  const q = $("#fq").value.trim().toLowerCase();
+  return (S.mods||[]).filter(m => {
+    if (q && !(m.name + " " + m.folder + " " + (m.mods||[]).join(" ")).toLowerCase().includes(q)) return false;
+    if (ifilter === "updates") return m.nexus === "update";
+    if (ifilter === "problems") return m.status === "error" || m.status === "warn";
+    if (ifilter === "off") return !m.enabled && !m.core;
+    return true;
+  });
+}
+function renderInstalled(){
+  const el = $("#ilist"); const scroll = el.scrollTop;
+  const list = filteredMods();
+  el.innerHTML = list.map(m => {
+    const left = m.core ? `<div class="coretag"><span class="tag core">Core</span></div>` : m.where === "workshop" ? `<div class="coretag"><span class="tag core" title="Steam Workshop">WS</span></div>` : `<button class="tgl${m.enabled ? " on" : ""}" title="${m.enabled ? "Switch off" : "Switch on"}" data-toggle="${esc(m.key)}"></button>`;
+    let nx = "";
+    if (m.nexus === "update") nx = `<div class="s-warn">${esc(m.nexusText)}</div><button class="btn y" style="margin-top:4px" data-install="${m.nexusId}">Update</button>`;
+    else if (m.nexus === "ok") nx = `<div class="s-ok">Up to date</div>`;
+    else if (m.nexus === "linked") nx = `<div class="s-unknown">${esc(m.nexusText)}</div>`;
+    else if (m.nexus === "workshop") nx = `<div class="s-unknown">Steam Workshop</div>`;
+    else nx = `<div class="s-unknown">Not from Nexus</div>${m.match ? `<a data-sel="${esc(m.key)}">Nexus match found</a>` : ""}`;
+    return `<div class="irow${m.key === selKey ? " sel" : ""}${!m.enabled && !m.core ? " off" : ""}" data-key="${esc(m.key)}">
+      ${left}
+      <div style="min-width:0">
+        <div class="iname">${esc(m.name)}<small>${m.version ? "v" + esc(m.version) : ""}</small></div>
+        <div class="istat s-${esc(m.status)}">${esc(m.statusText)}${m.where === "fs" && /the game skips this file/.test(m.statusText) ? ` <a data-fsrename="${esc(m.key)}">fix the name</a>` : ""}</div>
+      </div>
+      <div class="inex"><div class="where">${m.core ? "part of your setup" : m.where === "profile" ? "game's own mods" : m.where === "fs" ? (m.zip ? "mods folder" : "mods folder (unzipped)") : m.where === "workshop" ? "Steam Workshop" : "mods folder"}</div>${nx}</div>
+    </div>`; }).join("") || `<div class="empty">Nothing here.</div>`;
+  el.scrollTop = scroll;
+  renderInstalledSide();
+}
+async function selectKey(k){
+  selKey = k; renderInstalled();
+  const r = await api("/api/config?key=" + encodeURIComponent(k));
+  if (r && r.ok) { cfgCache[k] = r.files; if (selKey === k) renderInstalledSide(); }
+}
+function renderInstalledSide(){
+  const side = $("#iside");
+  const m = (S.mods||[]).find(x => x.key === selKey);
+  if (!m) { side.classList.remove("on"); return; }
+  if (side.dataset.key === selKey && side.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+  side.dataset.key = selKey; side.classList.add("on");
+  const tags = (m.tags||[]).map(t => `<span class="tag">${esc(t)}</span>`).join(" ");
+  const meta = [m.version ? "version " + esc(m.version) : "", m.author ? "by " + esc(m.author) : "", m.size ? bytes(m.size) : "", m.needsLoader ? "needs loader " + esc(m.needsLoader) : ""].filter(Boolean).join("  ·  ");
+  let nexus;
+  if (m.where === "workshop") {
+    nexus = `<div class="meta">This mod comes from the Steam Workshop: Steam keeps it up to date. Switch it on or off on the game's Mods page, and unsubscribe on Steam to remove it.</div>`;
+  } else if (m.nexusId > 0) {
+    const c = CAT.find(x => x.id === m.nexusId);
+    nexus = `<div><a data-nexus="${m.nexusId}">${esc(c ? c.name : "Nexus mod " + m.nexusId)} (#${m.nexusId})</a></div>
+      <div class="meta">${m.nexusVersion ? "Installed file: version " + esc(m.nexusVersion) : ""}</div>
+      <div class="${m.nexus === "update" ? "s-warn" : m.nexus === "ok" ? "s-ok" : "s-unknown"}" style="font-size:.86rem;margin:4px 0">${esc(m.nexusText)}${c ? " (" + esc(c.version) + " on Nexus)" : ""}</div>
+      <div class="btns">${m.nexus === "update" ? `<button class="btn y" data-install="${m.nexusId}">Update</button>` : ""}<button class="btn" id="chk2">Check now</button><button class="btn" data-nexus="${m.nexusId}">Open on Nexus</button>${m.core ? "" : `<button class="btn" data-unlink="${esc(m.key)}">Unlink</button>`}</div>`;
+  } else {
+    nexus = `<div class="meta">Not linked to a Nexus Mods page, so it cannot be updated from here.</div>
+      ${m.match ? `<div style="font-size:.88rem;margin:6px 0">This looks like "<b>${esc(m.match.name)}</b>" by ${esc(m.match.author || "?")} on Nexus.</div>` : ""}
+      <div class="btns">${m.match ? `<button class="btn green" data-link="${esc(m.key)}" data-id="${m.match.id}">Yes, link it</button>` : ""}<input type="text" id="linkid" placeholder="Nexus mod number or page address" style="width:240px"><button class="btn" data-link="${esc(m.key)}" data-id="">Link</button></div>`;
+  }
+  const files = cfgCache[selKey];
+  let cfg = "";
+  if (files === undefined) cfg = `<div class="note">Looking...</div>`;
+  else if (!files.length) cfg = `<div class="note">${m.status === "new" ? "Its settings file appears after the next game start." : "This mod has no settings file."}</div>`;
+  else cfg = files.map(f => `<div class="note">mod_configs\\${esc(f.file)}  ·  saved at once; the game picks it up within a second  ·  <a data-cfgfile="${esc(f.file)}">open in Notepad</a></div>` +
+      f.items.map(it => `<div class="setting"><label>${esc(it.name)}<span class="saved" data-saved="${esc(f.file + "|" + it.name)}"></span></label>
+        <input type="text" value="${esc(it.value)}" data-cfg="${esc(f.file)}" data-name="${esc(it.name)}" data-orig="${esc(it.value)}">
+        ${it.help ? `<div class="help">${esc(it.help)}</div>` : ""}</div>`).join("")).join("");
+  side.innerHTML = `
+    <a class="close" data-closeside="i">‹ Close</a>
+    <h2>${esc(m.name)}</h2>
+    <div class="meta">${meta}</div>
+    <div class="path">${esc(m.path)}</div>
+    ${m.description ? `<div class="desc" style="margin-top:10px">${esc(m.description)}</div>` : ""}
+    ${(m.mods && m.mods.length > 1) ? `<div class="meta" style="margin-top:6px">Holds: ${esc(m.mods.join(", "))}</div>` : ""}
+    <div style="margin-top:10px">${tags}</div>
+    <div class="istat s-${esc(m.status)}" style="font-size:.86rem;margin-top:8px">Last game start: ${esc(m.statusText)}</div>
+    <div class="btns">
+      ${m.core ? `<button class="btn" data-goto="loader">Loader details</button>` : m.where === "workshop" ? `<button class="btn" data-wsopen="${esc(m.workshopId || "")}">Open on Steam</button>` : `<button class="btn" data-toggle="${esc(m.key)}">${m.enabled ? "Switch off" : "Switch on"}</button>`}
+      ${m.core ? "" : `<button class="btn" data-openfolder="${esc(m.key)}">Open folder</button>`}
+      ${m.readme ? `<button class="btn" data-readme="${esc(m.key)}">Readme</button>` : ""}
+      ${m.core || m.where === "workshop" ? "" : `<button class="btn red" data-uninstall="${esc(m.key)}">Uninstall</button>`}
+    </div>
+    <h3>Nexus Mods</h3>${nexus}
+    <h3>Settings</h3>${cfg}`;
+}
+function renderProfiles(){
+  const sel = $("#profiles"); if (sel === document.activeElement) return;
+  const names = S.profiles || [];
+  sel.innerHTML = `<option value="">Profiles...</option><option value="save:">Save the mods that are on as a profile...</option>` +
+    names.map(n => `<option value="apply:${esc(n)}">Use profile: ${esc(n)}</option>`).join("") +
+    names.map(n => `<option value="delete:${esc(n)}">Delete profile: ${esc(n)}</option>`).join("");
+}
+
+/* ---------------- downloads ---------------- */
+function renderJobs(){
+  const jobs = S.jobs || [];
+  const label = { waiting:"Waiting for your download", downloading:"Downloading", installing:"Installing", deferred:"Waits for Dirt Town to close", done:"Done", failed:"Failed" };
+  const cls = { waiting:"s-warn", downloading:"s-new", installing:"s-new", deferred:"s-warn", done:"s-ok", failed:"s-error" };
+  $("#jlist").innerHTML = jobs.map(j => `<div class="job"><div class="jicon">${j.nexusId ? "#" + j.nexusId : "FILE"}</div>
+      <div style="flex:1;min-width:0"><b>${esc(j.title)}</b> <span class="${cls[j.state] || ""}" style="font-size:.82rem">· ${esc(label[j.state] || j.state)}</span>
+      <div class="note">${esc(j.detail)}</div>
+      ${j.state === "downloading" ? `<div class="bar"><i style="width:${+j.progress||0}%"></i></div>` : ""}
+      <div class="note" style="font-size:.72rem">${esc(ago(j.time))}${j.file ? "  ·  " + esc(j.file.split(/[\\/]/).pop()) : ""}</div></div>
+      ${j.state === "waiting" ? `<button class="btn" data-nexus="${j.nexusId}">Open on Nexus</button><button class="btn" data-cancel="${j.nexusId}">Cancel</button>` : ""}
+    </div>`).join("") || `<div class="empty">No downloads yet. Press INSTALL on a mod in BROWSE NEXUS.</div>`;
+}
+
+/* ---------------- loader ---------------- */
+async function loadLoader(){
+  const r = await api("/api/loader"); if (!r) return;
+  loaderData = r;
+  const rows = [
+    ["Installed", r.installed ? `<span class="s-ok">Dirt Town Mod Loader ${esc(r.version || r.fileVersion)}</span>` : `<span class="s-error">Not installed</span> <a data-install="87">install it</a>`],
+    ["Game", r.game.version ? `${esc(r.game.version)} build ${esc(r.game.build)}, Steam branch ${esc(r.game.branch)} (Steam build ${esc(r.game.steamBuild)})` : "unknown until the game starts with the loader"],
+    ["Last game start", r.lastStart ? esc(ago(r.lastStart)) + "  (" + esc(new Date(r.lastStart).toLocaleString()) + ")" : "never"],
+    ["Game folder", `<span class="path">${esc(S && S.paths.game)}</span>`],
+    ["Profile folder", `<span class="path">${esc(S && S.paths.profile)}</span>`]];
+  $("#lkv").innerHTML = rows.map(x => `<div>${x[0]}</div><div>${x[1]}</div>`).join("");
+  $("#lnotices").innerHTML = (r.notices||[]).map(n => `<div class="notice">${esc(n)}</div>`).join("") || `<div class="note" style="margin-bottom:8px">None. Everything the loader found loaded as it should.</div>`;
+  $("#sdk").disabled = !r.sdk;
+  renderLog();
+  const o = await api("/api/loader/old");
+  const items = (o && o.items) || [];
+  $("#loldl").innerHTML = items.length
+    ? `<div class="notice" style="border-left-color:var(--y)">Found ${items.length} older copy/copies of the mod loader that are not used any more:<br>${items.map(i => "• " + esc(i.what) + (i.size ? " (" + bytes(i.size) + ")" : "")).join("<br>")}</div><div class="btns" style="margin-top:0"><button class="btn y" id="cleanold">Move them to the Recycle Bin</button></div>`
+    : `<div class="note" style="margin-bottom:8px">None: only the loader in use is installed. FREEDOM removes old copies by itself whenever a new loader is installed.</div>`;
+}
+function renderLog(){
+  if (!loaderData) return;
+  const txt = $("#whichlog").value === "run" ? loaderData.runLog : loaderData.log;
+  const f = $("#lfilter").value.trim().toLowerCase(), prob = $("#lprob").checked;
+  const bad = /not loaded|failed|error|refus|could not|cannot|crash|missing/i, meh = /on trial|not copied|skipped|conflict|warning|made for another|occurs 0 times/i;
+  const lines = String(txt || "(empty: start the game once)").split(/\r?\n/).filter(l => (!f || l.toLowerCase().includes(f)) && (!prob || bad.test(l) || meh.test(l)));
+  $("#logbox").innerHTML = lines.map(l => bad.test(l) ? `<span class="bad">${esc(l)}</span>` : meh.test(l) ? `<span class="meh">${esc(l)}</span>` : esc(l)).join("\n") || "(no lines)";
+}
+
+/* ---------------- settings ---------------- */
+function renderSettings(){
+  const st = S.settings, p = S.paths;
+  $("#sform").innerHTML = `
+  <div class="sec"><h3>Downloads from Nexus Mods</h3>
+    <p>INSTALL opens the mod's page on nexusmods.com. Press <b>Manual download</b> there (then <b>Slow download</b> if Nexus asks). When your browser saves the file to your Downloads folder, FREEDOM Mod Manager installs it by itself. A mod you downloaded before is installed straight from Downloads, without the website.</p>
+    <div class="line"><input type="checkbox" id="s-auto" ${st.autoInstallAll ? "checked" : ""}><label for="s-auto">Also install any other Dirt Town mod I download from Nexus while this window is open</label></div>
+  </div>
+  <div class="sec"><h3>Nexus account (optional)</h3>
+    <p>With your personal API key, FREEDOM Mod Manager can show each mod's files and handle the <b>Mod Manager Download</b> buttons on Nexus. Get it from your Nexus account: Settings, API Keys, Personal API Key. It is kept only on this PC, in FREEDOM Mod Manager\\data\\settings.json.</p>
+    <div class="line"><input type="password" id="s-key" placeholder="${st.hasKey ? "A key is saved (paste a new one to replace it)" : "Paste your personal API key"}"><button class="btn" id="s-savekey">Save key</button>${st.hasKey ? `<button class="btn red" id="s-delkey">Remove</button>` : ""}<a id="s-keypage">Where is my key?</a></div>
+    ${st.nexusUser ? `<div class="note s-ok">Signed in as ${esc(st.nexusUser)}.</div>` : ""}
+    <div class="line"><input type="checkbox" id="s-nxm" ${st.nxmHandler ? "checked" : ""}><label for="s-nxm">Open Nexus "Mod Manager Download" links with FREEDOM Mod Manager (this Windows account only; needs the API key; for free accounts Nexus still shows its download page)</label></div>
+  </div>
+  <div class="sec"><h3>Updates</h3>
+    <div class="line"><input type="radio" name="upd" id="s-upd1" ${st.checkUpdates ? "checked" : ""}><label for="s-upd1">Check for updates and tell me</label></div>
+    <div class="line"><input type="radio" name="upd" id="s-upd0" ${!st.checkUpdates ? "checked" : ""}><label for="s-upd0">Don't check for updates</label></div>
+    <div class="line"><input type="range" id="s-every" min="15" max="360" step="15" value="${+st.checkEvery||60}"><span>Check every <b id="s-everyv">${+st.checkEvery||60}</b> minutes</span></div>
+    <div class="line"><span class="note">Last check: ${esc(S.lastUpdateCheck ? ago(S.lastUpdateCheck) : "never")}</span><button class="btn" id="s-chk">Check now</button></div>
+    <p class="note">UPDATE opens the new file's page on Nexus: download it there and it is put in place. An update of a mod whose code is running is put in place when the game closes; its settings file is kept.</p>
+  </div>
+  <div class="sec"><h3>Folders</h3>
+    <div class="line" style="flex-wrap:wrap"><span style="width:150px">Dirt Town</span><input type="text" id="s-game" value="${esc(st.gameFolder)}" placeholder="${esc(p.game || "not found")}"></div>
+    <div class="line"><span style="width:150px">Game profile</span><input type="text" id="s-prof" value="${esc(st.profileFolder)}" placeholder="${esc(p.profile || "not found")}"></div>
+    <div class="line"><span style="width:150px">FS25 user folder</span><input type="text" id="s-fs" value="${esc(st.fsFolder || "")}" placeholder="${esc(S.current && S.current.kind === "fs" ? (p.game || "Documents\\My Games\\FarmingSimulator2025") : "Documents\\My Games\\FarmingSimulator2025")}"></div>
+    <div class="line"><span style="width:150px">Downloads</span><input type="text" id="s-dl" value="${esc(st.downloadsFolder)}" placeholder="${esc(p.downloads)}"></div>
+    <div class="line"><span class="note" style="flex:1">Leave a box empty to use the folder found by itself (shown in grey).</span><button class="btn" id="s-savefolders">Save folders</button></div>
+  </div>
+  <div class="sec"><h3>General</h3>
+    <div class="line"><input type="checkbox" id="s-live" ${S.live && S.live.on ? "checked" : ""}><label for="s-live">Show when Slanger is live (checks his Twitch, Kick, YouTube and TikTok pages every 2 minutes while this window is open)</label></div>
+    <div class="line"><input type="range" id="s-text" min="80" max="140" step="5" value="${+st.textSize||100}"><span>Text size <b id="s-textv">${+st.textSize||100}</b>%</span></div>
+    <div class="line"><button class="btn" id="s-data">Open my settings folder</button><button class="btn" id="s-quit">Close FREEDOM Mod Manager</button></div>
+    <p class="note">FREEDOM Mod Manager ${esc(S.app.version)}. It sends nothing about you anywhere: it asks Nexus Mods for the list of mods and their versions, and (if switched on above) looks at Slanger's channel pages to see if he is live. Switched-off mods are renamed with a _ in front (the loader skips those); uninstalled mods go to the Recycle Bin.</p>
+  </div>`;
+}
+
+/* ---------------- events ---------------- */
+function show(v){
+  view = v;
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  document.querySelectorAll(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + v));
+  if (v === "browse") { if (!CAT.length) loadCatalog(false); else renderBrowseList(); }
+  if (v === "installed" && S) renderInstalled();
+  if (v === "downloads" && S) renderJobs();
+  if (v === "loader") loadLoader();
+  if (v === "settings" && S) renderSettings();
+}
+$("#gamepick").addEventListener("change", async e => {
+  const id = e.target.value; e.target.blur();
+  CAT = []; modInfo = {}; cfgCache = {}; selMod = 0; selKey = ""; lastCode = "";
+  $("#blist").innerHTML = `<div class="empty">Loading the mods on Nexus...</div>`; $("#bside").classList.remove("on"); $("#iside").classList.remove("on");
+  await act("/api/game", { id });
+  loadCatalog(false);
+});
+document.addEventListener("click", e => { const r = e.target.closest("[data-fsrename]"); if (r) { e.stopPropagation(); act("/api/fsrename", { key: r.dataset.fsrename }); } });
+document.addEventListener("click", e => { const w = e.target.closest("[data-wsopen]"); if (w) api("/api/open", { what: "workshop", id: w.dataset.wsopen }); });
+document.addEventListener("click", e => { const b = e.target.closest("[data-stream]"); if (b) api("/api/open", { what: "stream", platform: b.dataset.stream }); });
+$("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) show(b.dataset.v); });
+$("#q").addEventListener("input", renderBrowseList);
+$("#sort").addEventListener("change", renderBrowseList);
+$("#onlyInst").addEventListener("click", e => { onlyInst = !onlyInst; e.target.classList.toggle("on", onlyInst); renderBrowseList(); });
+$("#refresh").addEventListener("click", () => loadCatalog(true));
+$("#fq").addEventListener("input", renderInstalled);
+document.querySelectorAll("[data-f]").forEach(c => c.addEventListener("click", () => { ifilter = c.dataset.f; document.querySelectorAll("[data-f]").forEach(x => x.classList.toggle("on", x === c)); renderInstalled(); }));
+$("#chk").addEventListener("click", async () => { toast("Asking Nexus..."); await act("/api/checkupdates", {}); CAT = []; loadCatalog(false); });
+$("#openmods").addEventListener("click", () => api("/api/open", { what: "mods" }));
+$("#rescan").addEventListener("click", () => act("/api/rescan", {}, () => toast("Looked at your mods again.")));
+$("#uninstallall").addEventListener("click", async () => {
+  const mods = (S.mods||[]).filter(m => !m.core);
+  if (!mods.length) { toast("There are no mods to uninstall."); return; }
+  if (S.game.running) { toast("Close Dirt Town first.", true); return; }
+  if (!confirm("Uninstall ALL " + mods.length + " mods?\n\nThey go to the Recycle Bin, so you can restore them from there. The mod loader stays, and so do your mod settings.")) return;
+  if (!confirm("Are you sure? This removes every mod, including your own (like the DT10 you made).")) return;
+  selKey = ""; await act("/api/uninstallall", {});
+});
+$("#fromfile").addEventListener("click", () => $("#file").click());
+$("#file").addEventListener("change", e => { const f = e.target.files[0]; if (f) upload(f); e.target.value = ""; });
+$("#profiles").addEventListener("change", async e => {
+  const v = e.target.value; e.target.value = ""; if (!v) return;
+  const [a, ...rest] = v.split(":"); let name = rest.join(":");
+  if (a === "save") { name = prompt("Name of the profile (it remembers which mods are on):"); if (!name) return; }
+  if (a === "delete" && !confirm("Delete the profile " + name + "?")) return;
+  if (a === "apply" && !confirm("Switch mods on and off to match the profile " + name + "?")) return;
+  act("/api/profile", { action: a, name });
+});
+$("#clearjobs").addEventListener("click", () => act("/api/jobs/clear", {}));
+$("#opendl").addEventListener("click", () => api("/api/open", { what: "downloads" }));
+$("#clearcache").addEventListener("click", () => act("/api/cache/clear", {}));
+document.addEventListener("click", e => { if (e.target.id === "cleanold") { e.target.disabled = true; act("/api/loader/clean", {}, loadLoader); } });
+$("#repair").addEventListener("click", () => act("/api/repair", {}, loadLoader));
+$("#openlog").addEventListener("click", () => api("/api/open", { what: "loaderlog" }));
+$("#copylog").addEventListener("click", async () => { try { await navigator.clipboard.writeText(($("#whichlog").value === "run" ? loaderData.runLog : loaderData.log) || ""); toast("The log is copied: paste it where you need it."); } catch (e) { toast("Could not copy.", true); } });
+$("#sdk").addEventListener("click", () => api("/api/open", { what: "sdk" }));
+$("#loaderNexus").addEventListener("click", () => api("/api/open", { what: "nexus", id: 87 }));
+$("#whichlog").addEventListener("change", renderLog);
+$("#lfilter").addEventListener("input", renderLog);
+$("#lprob").addEventListener("change", renderLog);
+$("#play").addEventListener("click", () => { if (!S || !S.game.running) act("/api/play", {}); });
+
+document.addEventListener("click", async e => {
+  const t = e.target.closest("[data-install],[data-cancel],[data-nexus],[data-mod],[data-key],[data-toggle],[data-uninstall],[data-openfolder],[data-readme],[data-link],[data-unlink],[data-closeside],[data-dismiss],[data-showinst],[data-goto],[data-sel],[data-cfgfile],#chk2,#s-savekey,#s-delkey,#s-keypage,#s-chk,#s-savefolders,#s-data,#s-quit");
+  if (!t) return;
+  const d = t.dataset;
+  if (d.install !== undefined) { e.stopPropagation(); t.disabled = true; await act("/api/install", { id: +d.install }); CAT.forEach(()=>{}); renderBrowseList(); if (selMod) renderBrowseSide(); return; }
+  if (d.cancel !== undefined) { e.stopPropagation(); act("/api/cancelwait", { id: +d.cancel }, () => { renderBrowseList(); if (selMod) renderBrowseSide(); }); return; }
+  if (d.nexus !== undefined) { e.stopPropagation(); api("/api/open", { what: "nexus", id: +d.nexus }); return; }
+  if (d.toggle !== undefined) { e.stopPropagation(); const m = S.mods.find(x => x.key === d.toggle); if (m) act("/api/toggle", { key: m.key, on: !m.enabled }); return; }
+  if (d.uninstall !== undefined) { const m = S.mods.find(x => x.key === d.uninstall); if (m && confirm("Uninstall " + m.name + "?\n\nIt goes to the Recycle Bin, so you can restore it. Its settings file is kept.")) { await act("/api/uninstall", { key: m.key }); selKey = ""; renderInstalled(); } return; }
+  if (d.openfolder !== undefined) { api("/api/open", { what: "folder", key: d.openfolder }); return; }
+  if (d.readme !== undefined) { api("/api/open", { what: "readme", key: d.readme }); return; }
+  if (d.cfgfile !== undefined) { api("/api/open", { what: "config", file: d.cfgfile }); return; }
+  if (d.link !== undefined) { const id = d.id || ($("#linkid") && $("#linkid").value.trim()); if (!id) { toast("Type the Nexus mod number or its page address.", true); return; } act("/api/link", { key: d.link, id: /^\d+$/.test(id) ? +id : id }); return; }
+  if (d.unlink !== undefined) { act("/api/unlink", { key: d.unlink }); return; }
+  if (d.closeside) { if (d.closeside === "b") { selMod = 0; renderBrowseList(); $("#bside").classList.remove("on"); } else { selKey = ""; renderInstalled(); } return; }
+  if (d.dismiss !== undefined) { act("/api/dismiss", { id: d.dismiss }); return; }
+  if (d.showinst !== undefined) { show("installed"); selectKey(d.showinst); return; }
+  if (d.goto) { show(d.goto); return; }
+  if (d.sel !== undefined) { e.stopPropagation(); selectKey(d.sel); return; }
+  if (d.mod !== undefined) { if (e.target.closest("button,a")) return; selectMod(+d.mod); return; }
+  if (d.key !== undefined) { if (e.target.closest("button,a")) return; selectKey(d.key); return; }
+  if (t.id === "chk2") { toast("Asking Nexus..."); act("/api/checkupdates", {}); return; }
+  if (t.id === "s-savekey") { const k = $("#s-key").value.trim(); if (!k) { toast("Paste your key first.", true); return; } toast("Checking the key with Nexus..."); act("/api/apikey", { key: k }, () => renderSettings()); return; }
+  if (t.id === "s-delkey") { act("/api/apikey", { key: "" }, () => renderSettings()); return; }
+  if (t.id === "s-keypage") { api("/api/open", { what: "apikeypage" }); return; }
+  if (t.id === "s-chk") { toast("Asking Nexus..."); act("/api/checkupdates", {}, () => renderSettings()); return; }
+  if (t.id === "s-savefolders") { act("/api/settings", { gameFolder: $("#s-game").value, profileFolder: $("#s-prof").value, fsFolder: $("#s-fs").value, downloadsFolder: $("#s-dl").value }, () => renderSettings()); return; }
+  if (t.id === "s-data") { api("/api/open", { what: "data" }); return; }
+  if (t.id === "s-quit") { if (confirm("Close FREEDOM Mod Manager? Downloads you start on Nexus are not picked up while it is closed.")) { await api("/api/quit", {}); window.close(); } return; }
+});
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (t.dataset && t.dataset.cfg !== undefined) {
+    const file = t.dataset.cfg, name = t.dataset.name, value = t.value.trim();
+    if (value === t.dataset.orig) return;
+    api("/api/config", { file, name, value }).then(r => {
+      if (r && r.ok) { t.dataset.orig = value; const s = document.querySelector(`[data-saved="${CSS.escape(file + "|" + name)}"]`); if (s) { s.textContent = "saved"; setTimeout(() => s.textContent = "", 2500); } }
+    });
+    return;
+  }
+  if (t.id === "s-auto") act("/api/settings", { autoInstallAll: t.checked });
+  if (t.id === "s-live") act("/api/settings", { liveCheck: t.checked });
+  if (t.id === "s-nxm") act("/api/settings", { nxmHandler: t.checked });
+  if (t.id === "s-upd1" || t.id === "s-upd0") act("/api/settings", { checkUpdates: $("#s-upd1").checked });
+  if (t.id === "s-every") act("/api/settings", { checkEvery: +t.value });
+  if (t.id === "s-text") act("/api/settings", { textSize: +t.value });
+});
+document.addEventListener("input", e => {
+  if (e.target.id === "s-every") $("#s-everyv").textContent = e.target.value;
+  if (e.target.id === "s-text") { $("#s-textv").textContent = e.target.value; document.documentElement.style.fontSize = (15 * e.target.value / 100) + "px"; }
+});
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset && e.target.dataset.cfg !== undefined) e.target.blur(); });
+
+/* ---------------- multiplayer ---------------- */
+let lastCode = "";
+async function compareCode(){
+  const code = $("#hostcode").value.trim(); if (!code) { toast("Paste the host's code first.", true); return; }
+  lastCode = code; $("#matchres").innerHTML = `<div class="note">Comparing (checking your files can take a few seconds)...</div>`;
+  const r = await api("/api/match", { code });
+  if (!r || !r.ok) { $("#matchres").innerHTML = ""; return; }
+  const lbl = { ok:"OK", missing:"MISSING", off:"OFF", version:"VERSION", files:"FILES DIFFER", extra:"EXTRA", auto:"AUTO" };
+  const cls = { ok:"s-ok", missing:"s-error", off:"s-warn", version:"s-warn", files:"s-warn", extra:"s-warn", auto:"s-new" };
+  const order = { missing:0, version:1, files:2, off:3, extra:4, auto:5, ok:6 };
+  const items = r.items.slice().sort((a,b) => order[a.state] - order[b.state]);
+  const fixable = items.some(i => (i.state === "off" || i.state === "extra") && i.key);
+  const dlIds = [...new Set(items.filter(i => (i.state === "missing" || i.state === "version") && i.nexusId > 0).map(i => i.nexusId))];
+  window._dlIds = dlIds;
+  $("#fixmatch").style.display = fixable ? "" : "none";
+  const head = r.problems ? `<span class="s-warn">${r.problems} thing(s) to fix before you join.</span>` : `<span class="s-ok">You match the host: you are ready to join.</span>`;
+  $("#matchres").innerHTML = `<div class="sec"><h3>Compared with the host's ${r.hostCount} mod(s)${r.made ? " (code made " + esc(r.made) + ")" : ""}</h3>
+    <div style="font-size:.95rem;margin-bottom:8px">${head}</div>
+    ${dlIds.length > 1 ? `<div class="btns"><button class="btn y" id="dlall">Download all missing from Nexus (${dlIds.length})</button><span class="note" style="align-self:center">Opens each one on Nexus: press Manual download on each page, they install by themselves.</span></div>` : ""}
+    ${r.top.map(t => `<div class="req"><span class="k ${t.bad ? "s-error" : "s-ok"}">${t.bad ? "FIX" : "OK"}</span><span>${esc(t.text)}${t.install ? ` <a data-install="${t.install}">get the loader</a>` : ""}</span></div>`).join("")}
+    ${items.map(i => {
+      let b = "";
+      if ((i.state === "missing" || i.state === "version" || i.state === "files") && i.nexusId > 0) b = `<button class="btn y" data-install="${i.nexusId}">${i.state === "missing" ? "Download" : i.state === "files" ? "Reinstall" : "Update"}</button>`;
+      if (i.state === "missing" && !(i.nexusId > 0)) b = `<button class="btn y" data-hostpack="1">Install the host's pack...</button>`;
+      if (i.state === "off" && i.key) b = `<button class="btn" data-toggle="${esc(i.key)}">Switch on</button>`;
+      if (i.state === "extra" && i.key) b = `<button class="btn" data-toggle="${esc(i.key)}">Switch off</button>`;
+      return `<div class="irow" style="cursor:default"><div style="width:96px;flex:none" class="${cls[i.state]}"><b style="font-family:var(--head);font-size:.8rem;letter-spacing:.05em">${lbl[i.state]}</b></div>
+        <div style="min-width:0;flex:1"><div class="iname">${esc(i.name)}<small>${i.hostVersion ? "host v" + esc(i.hostVersion) : ""}${i.localVersion ? "  ·  you v" + esc(i.localVersion) : ""}</small></div><div class="istat ${i.state === "ok" ? "s-unknown" : cls[i.state]}">${esc(i.text)}</div></div>${b}</div>`; }).join("")}
+    <p class="note">After installing or updating, press Compare again. Mods that are not on Nexus (like ones you made yourself) have to be copied from the host.</p></div>`;
+}
+$("#compare").addEventListener("click", compareCode);
+$("#packmods").addEventListener("click", async () => { toast("Packing your mods..."); await act("/api/pack", {}); });
+document.addEventListener("click", async e => {
+  if (e.target.closest("[data-hostpack]")) { $("#file").click(); return; }
+  if (e.target.id === "dlall") {
+    e.target.disabled = true;
+    for (const id of (window._dlIds || [])) { await api("/api/install", { id }); await new Promise(r => setTimeout(r, 1200)); }
+    toast("Opened every missing mod on Nexus. Press Manual download on each page: they install by themselves (see DOWNLOADS)."); refresh();
+  }
+});
+$("#fixmatch").addEventListener("click", async () => { if (!lastCode) return; await act("/api/match/fix", { code: lastCode }); compareCode(); });
+$("#mkcode").addEventListener("click", async () => {
+  $("#codeinfo").textContent = "Making your code (checking your mod files can take a few seconds)...";
+  const r = await api("/api/share"); if (!r || !r.ok) { $("#codeinfo").textContent = ""; return; }
+  $("#mycode").style.display = "block"; $("#mycode").value = r.code; $("#cpcode").disabled = false;
+  $("#codeinfo").textContent = r.count + " mod(s) on  ·  game " + r.game + "  ·  loader " + (r.loader || "none") + ". Make a new code whenever you change your mods.";
+});
+$("#cpcode").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("#mycode").value); toast("Code copied: paste it to your friends."); } catch (e) { $("#mycode").select(); toast("Press Ctrl+C to copy.", true); } });
+
+/* drop a file anywhere */
+let dragN = 0;
+window.addEventListener("dragenter", e => { if ([...e.dataTransfer.types].includes("Files")) { dragN++; $("#drop").style.display = "flex"; } e.preventDefault(); });
+window.addEventListener("dragleave", e => { dragN = Math.max(0, dragN - 1); if (!dragN) $("#drop").style.display = "none"; });
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => { e.preventDefault(); dragN = 0; $("#drop").style.display = "none"; const f = e.dataTransfer.files[0]; if (f) upload(f); });
+async function upload(f){
+  if (!/\.(zip|rar|7z)$/i.test(f.name)) { toast("That is not a .zip, .rar or .7z file.", true); return; }
+  toast("Installing " + f.name + "...");
+  try {
+    const r = await fetch("/api/upload?name=" + encodeURIComponent(f.name), { method: "POST", headers: { "X-FMM-Token": TOKEN }, body: f });
+    const j = await r.json();
+    toast(j.ok ? j.message : (j.message || j.error), !j.ok);
+  } catch (e) { toast("Could not send the file.", true); }
+  await refresh();
+  if (view === "multi" && lastCode) compareCode();
+}
+
+/* start */
+(async () => {
+  await refresh();
+  loadCatalog(false);
+  setInterval(() => { if (!document.hidden) refresh(); }, 3000);
+  setInterval(() => { if (document.hidden) refresh(); }, 60000);
+})();
+</script>
+</body>
+</html>

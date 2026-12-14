@@ -1,0 +1,101 @@
+FREEDOM MOD MANAGER - PATCH NOTES
+A mod manager for Dirt Town, made for SLANGER
+===================================================
+
+v1.7.0
+- Installing a new mod loader now removes all its old versions by itself: old mods\mod_loader folders
+  (game folder and profile), old loader backups and older loader downloads go to the Recycle Bin.
+- Also works when you update the loader by hand: FREEDOM cleans up the next time it starts.
+- The version just replaced is kept in data\loader_backup for a roll-back. Repair never puts an older loader back.
+- Mod Loader tab: lists any old copies with one button to remove them.
+
+v1.6.1 - Ready for the Dirt Town December update (build 3c3449b46d64)
+- Reads the Dirt Town Mod Loader 4.0 log format, so INSTALLED shows what loaded again.
+- Reads the loader 4.0 notices (older format, on trial, moved, stuck) in plain words.
+- Warns when the loader does not support a new game build yet, and which mods are off until it does.
+- Steam Workshop mods show in INSTALLED (switch them on the game's Mods page).
+- Checks [[requires]] in game-format mods and the game's new 256 MB limit per mod.
+- Multiplayer: the game now downloads the host's own-format mods when you join, shown as AUTO.
+
+v1.6.0
+- LIVE NOW badges: when Slanger is streaming, the Twitch, Kick, YouTube or TikTok card lights up red.
+- A "Slanger is live" button appears at the top of the window: one click opens the stream.
+- Checks every 2 minutes while the window is open. It can be switched off in Settings.
+
+v1.5.1
+- New SUPPORT SLANGER / Buy me a coffee button: opens Slanger's Cash App ($BroadawayD).
+
+v1.5.0 - More games
+- New game picker at the top: Dirt Town or Farming Simulator 25, with room for more games.
+- Farming Simulator 25: browse its Nexus mods, install with one click, switch mods on and off, updates.
+- FS25 downloads are unpacked the right way and get a file name the game accepts.
+- FS25: spots mods the game would skip (a bad file name, or a mod zipped inside another zip), with a one-click name fix.
+- FS25: reads the game's log to show which mods it found.
+- New WATCH SLANGER tab: Slanger's Twitch, Kick, YouTube and TikTok in one click.
+
+v1.4.1
+- Fixed: "Port 47821 is used by another program" stopped the manager from starting.
+  It now uses the next free port by itself (usually an older copy was still running).
+
+v1.4.0 - FREEDOM
+- New name: FREEDOM Mod Manager, by SLANGER.
+- New look: the FREEDOM logo in the header, black and orange theme, glowing PLAY button.
+- New icon: the FREEDOM shield on the desktop, Start menu, taskbar and window.
+- The Mod Loader tab shows the full FREEDOM logo.
+- The setup window has the logo and the new colors.
+- Mods without a picture get a FREEDOM tile with their initials.
+- Setup removes the old "Freedom's Mod Manager" shortcuts.
+
+v1.3.1
+- Fixed: Multiplayer said friends' mods were "not on Nexus" when they were.
+- Mods installed by hand are now matched to their Nexus page by name.
+- Better name matching (for example "Cat D6XE" finds "Cat D6 XE", and "Hitachi ZX870" finds "Hitachi ZX870LC").
+- Home-made conversions are no longer mixed up with Nexus mods of a similar name.
+
+v1.3.0
+- Multiplayer: a DOWNLOAD button next to every missing mod.
+- Multiplayer: "Download all missing from Nexus" opens every missing mod at once.
+- New "Pack mods for friends": the host zips up the mods that are not on Nexus.
+- New "Install the host's pack": friends install that zip in one click.
+
+v1.2.0
+- New MULTIPLAYER tab, so everyone has the same mods before joining.
+- Host: "Make my code" makes a code listing their mods, versions and a fingerprint of the files.
+- Friends: paste the code and press Compare. Each mod shows as MISSING, VERSION, FILES DIFFER, OFF or EXTRA, with a button to fix it.
+- "Switch mods on/off to match" fixes the on/off ones in one go.
+- Warns when the game version or mod loader version is different from the host's.
+
+v1.1.0
+- Less likely to be flagged by antivirus: no more hidden windows.
+- A small status window shows while the manager runs. Close it to stop the manager.
+- If something goes wrong, the reason shows right in that window.
+- READ ME FIRST: new section on what to do if your antivirus blocks it.
+
+v1.0.3
+- New "Uninstall all" button in INSTALLED. Everything goes to the Recycle Bin, and the mod loader and your mod settings stay.
+- Ready to share: a clean zip with a READ ME FIRST install guide.
+
+v1.0.2
+- Fixed: Install and Update failed with "cannot call a method on a null-valued expression".
+
+v1.0.1
+- Fixed: the manager would not start.
+- New starter file, and setup now shows an error instead of failing silently.
+
+v1.0.0 - First release
+- BROWSE NEXUS: every Dirt Town mod on Nexus Mods, with search, sorting, downloads and endorsements.
+- One-click install: press INSTALL, download on Nexus, and the mod is installed by itself.
+- Mods you already downloaded install straight from your Downloads folder.
+- Drop a .zip, .rar or .7z on the window to install it.
+- INSTALLED: every mod in one list.
+  - Switch mods on and off.
+  - Update alerts, and problems explained in plain words from the loader's log.
+  - Link mods to their Nexus page.
+  - Change mod keys and settings without opening files.
+  - Uninstall to the Recycle Bin.
+  - Profiles: save which mods are on and switch between sets.
+- DOWNLOADS: see what is waiting, downloading, installing or done.
+- MOD LOADER: loader version, game build, notices and the full log, with a problems-only filter.
+- SETTINGS: update checks, Nexus API key (optional), Nexus "Mod Manager Download" links, folders, text size.
+- Works with the Dirt Town Mod Loader, and never changes the game's own files.
+- Runs only on your PC. It talks only to Nexus Mods and collects nothing about you.

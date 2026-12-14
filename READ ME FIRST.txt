@@ -1,0 +1,140 @@
+FREEDOM MOD MANAGER 1.7.0  -  a mod manager for Dirt Town
+============================================================
+
+Browse every Dirt Town mod on Nexus Mods, install with one click, switch mods on and off,
+see updates and problems in plain words, and change mod settings without opening files.
+Free to share. Windows 10 or 11, Dirt Town on Steam.
+
+
+INSTALL (2 minutes)
+-------------------
+1. Unblock the zip first (Windows marks files from the internet):
+   right-click "FREEDOM Mod Manager 1.7.0.zip" > Properties > tick "Unblock" at the bottom > OK.
+   (No Unblock box? Skip this step.)
+
+2. Find your Dirt Town folder:
+   in Steam, right-click Dirt Town > Manage > Browse local files.
+   A folder opens with dirttown.exe in it.
+
+3. Right-click the zip > Extract All..., and extract it INTO that Dirt Town folder.
+   You should end up with:   Dirt Town\FREEDOM Mod Manager\Setup.cmd
+   (Do not run it from inside the zip: it has to be extracted.)
+
+4. Open the "FREEDOM Mod Manager" folder and double-click Setup.cmd.
+   Press Install. It makes a desktop shortcut and opens the manager.
+   If Windows says "Windows protected your PC", click More info > Run anyway.
+
+   The manager comes with a small black window that says it is running. Keep it open
+   (minimize it if you like): closing it stops the manager. If something goes wrong,
+   the reason is shown right there.
+
+5. Start Dirt Town once if you never have, so the game makes its profile folder.
+
+
+GET THE MOD LOADER (needed for most mods)
+-----------------------------------------
+Most Dirt Town mods need the free Dirt Town Mod Loader (Nexus mod 87, by keem631).
+In the manager: MOD LOADER tab > the Installed line says "install it" if you do not have it.
+Click it, download on Nexus, and the manager puts it in place by itself.
+(Mods made in the game's own format, "format 2", work without it.)
+
+
+INSTALLING MODS
+---------------
+- You need a free Nexus Mods account, signed in on your web browser.
+- BROWSE NEXUS > press INSTALL on a mod. Its Nexus page opens.
+- On Nexus press "Manual download", then "Slow download" if it asks.
+- When the file lands in your Downloads folder, the manager installs it by itself.
+  Watch it in the DOWNLOADS tab. Keep the manager open while you download.
+- Mods you already downloaded install straight from your Downloads folder.
+- You can also drop a .zip onto the manager's window, or use INSTALLED > Install from file.
+- New mods load the next time you start Dirt Town (press PLAY DIRT TOWN).
+
+
+GAMES
+-----
+Pick the game at the top right: Dirt Town or Farming Simulator 25 (more can come later).
+Everything below (Browse Nexus, Installed, Downloads) works for the game you picked.
+
+Farming Simulator 25:
+- Mods go in Documents\My Games\FarmingSimulator2025\mods (or the folder set in the
+  game's gameSettings.xml). The manager finds it by itself; change it in SETTINGS if needed.
+- Downloads from Nexus are unpacked the right way and get a file name the game accepts.
+- Switching a mod off moves it to a "mods_disabled" folder next to the mods folder.
+- In the game, pick your savegame and switch each mod on in its mod list.
+- Most FS25 mods are on GIANTS ModHub inside the game: those show up in INSTALLED too.
+- MULTIPLAYER and MOD LOADER are Dirt Town only (FS25 handles multiplayer mods itself).
+
+
+WATCH SLANGER
+-------------
+The WATCH SLANGER tab has Slanger's Twitch, Kick, YouTube and TikTok: one click opens them.
+When he is streaming, a red LIVE NOW badge lights up on that platform (and at the top of the
+window). Switch it off in SETTINGS if you like.
+Like the manager? SUPPORT SLANGER (bottom right, and on that tab) opens his Cash App, $BroadawayD.
+
+
+EVERYDAY USE
+------------
+INSTALLED   every mod you have:
+            - the switch turns a mod on or off
+            - red or orange text tells you why a mod did not load
+            - UPDATE shows when Nexus has a newer version
+            - click a mod to change its keys/settings, open its folder, or uninstall it
+            - Profiles: save which mods are on, and switch between sets
+            - Uninstall all: removes every mod (to the Recycle Bin)
+DOWNLOADS   what is waiting, installing, done or failed.
+MULTIPLAYER play together with the same mods. Since the December update the game downloads the
+            host's own-format and Workshop mods by itself when you join (shown as AUTO);
+            loader mods (code, maps, file edits) still have to match:
+            - the host presses "Make my code" and sends the code to friends
+            - friends paste it and press Compare: it lists what to download, update or
+              switch off, with a button for each. "Download all missing from Nexus" opens
+              every missing mod at once; "Switch mods on/off to match" does the switching.
+              Press Compare again until it says you match.
+            - mods that are not on Nexus (like ones the host made): the host presses
+              "Pack mods for friends" and sends the zip from their Downloads folder; friends
+              press "Install the host's pack..." and pick it.
+            - then join as usual: the host presses HOST in Dirt Town and sends the join link.
+MOD LOADER  the loader's version, your game build, and the loader's log. When a new loader
+            is installed, FREEDOM moves the old copies (old mods\mod_loader folders, old
+            loader downloads, old backups) to the Recycle Bin. The version it replaced is
+            kept in data\loader_backup so you can roll back.
+SETTINGS    update checks, folders, text size, optional Nexus API key.
+
+
+GOOD TO KNOW
+------------
+- Steam Workshop mods you subscribe to show in INSTALLED too. Switch them on or off on the
+  game's own Mods page, and unsubscribe on Steam to remove them.
+- Uninstalled mods go to the Recycle Bin, so nothing is lost by accident.
+- Your mod key bindings (Dirt Town\mod_configs) are kept when you update or uninstall.
+- Switched-off mods get a _ in front of their folder name (the loader skips those).
+- The manager closes by itself a few minutes after you close its window.
+  To close it right away: close the black window, or SETTINGS > Close FREEDOM Mod Manager.
+- It runs only on your PC and talks only to Nexus Mods. Nothing about you is sent anywhere.
+- Your own settings and the log live in FREEDOM Mod Manager\data.
+
+
+PROBLEMS
+--------
+Nothing opens when I start it
+    Read the black window: it says why. Also look at FREEDOM Mod Manager\data\fmm.log.
+    Make sure the zip was extracted (step 3), not run from inside the zip.
+My antivirus blocks or deletes it
+    It is a set of plain PowerShell scripts that are not signed by a company, and some
+    antivirus programs distrust any unsigned script. You can open every file in Notepad and
+    read it. Restore it from your antivirus (Windows Security > Protection history > Allow).
+"Dirt Town was not found"
+    SETTINGS > Folders > type your Dirt Town folder (the one with dirttown.exe) > Save folders.
+A mod says "made for another version of Dirt Town"
+    The game updated and that mod has not yet. Wait for the mod's author to update it.
+A download did not install
+    It must be a Nexus file name (like "Some Mod-123-1-0-1796500000.zip").
+    Otherwise use INSTALLED > Install from file.
+
+
+REMOVE IT
+---------
+Run Setup.cmd > Remove shortcuts, then delete the FREEDOM Mod Manager folder.
+Your mods stay where they are.
