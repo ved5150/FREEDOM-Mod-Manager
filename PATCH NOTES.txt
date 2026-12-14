@@ -2,6 +2,16 @@ FREEDOM MOD MANAGER - PATCH NOTES
 A mod manager for Dirt Town, made for SLANGER
 ===================================================
 
+v1.8.2 - One-click updates
+- The green UPDATE button now updates FREEDOM by itself: one click downloads the new version,
+  checks it is the real file from the FREEDOM download page, closes, puts it in place and opens
+  again (about 10 seconds). The window reloads by itself. Your settings, mods and profiles stay put.
+- Safe: it only takes files from FREEDOM's own GitHub releases, checks GitHub's checksum and the
+  version, and keeps the replaced files in data\update. If anything goes wrong the old version is
+  put back and nothing changes.
+- SETTINGS > Updates has an UPDATE NOW button too. A mod still downloading? It asks you to wait.
+- From now on, this is the last time you need to download FREEDOM by hand.
+
 v1.8.1 - FREEDOM tells you when it has an update
 - FREEDOM now checks for new versions of itself (when it starts, then every 6 hours).
   When one is out, a green UPDATE button shows at the top: it opens the download page.

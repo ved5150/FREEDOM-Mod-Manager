@@ -169,6 +169,12 @@ footer{flex:none;display:flex;align-items:center;gap:14px;padding:10px 22px;back
 #toast.err{border-left-color:var(--red)}
 #drop{position:fixed;inset:0;background:#141619e6;border:4px dashed var(--y);display:none;align-items:center;justify-content:center;font-family:var(--head);font-size:2rem;color:var(--y);z-index:10}
 .empty{color:var(--muted);text-align:center;padding:50px 20px;font-size:.92rem}
+#updwait{position:fixed;inset:0;background:#0b0c0ef0;display:none;align-items:center;justify-content:center;z-index:11}
+#updwait .uwbox{text-align:center;max-width:460px;padding:30px}
+#updwait h2{font-family:var(--head);color:var(--green);letter-spacing:.08em;margin:18px 0 10px}
+#updwait p{color:var(--muted);line-height:1.5}
+.uwspin{width:46px;height:46px;margin:0 auto;border-radius:50%;border:4px solid #2a3a2a;border-top-color:var(--green);animation:uwspin 1s linear infinite}
+@keyframes uwspin{to{transform:rotate(360deg)}}
 ::-webkit-scrollbar{width:10px;height:10px} ::-webkit-scrollbar-thumb{background:#3a4049;border-radius:5px} ::-webkit-scrollbar-track{background:transparent}
 </style>
 </head>
@@ -430,6 +436,7 @@ footer{flex:none;display:flex;align-items:center;gap:14px;padding:10px 22px;back
 </footer>
 <div id="toast"></div>
 <div id="drop">Drop a mod file to install it</div>
+<div id="updwait"><div class="uwbox"><div class="uwspin"></div><h2>Updating to <span id="updwaitv"></span></h2><p id="updwaitmsg">FREEDOM is putting the new version in place and opens again by itself in a few seconds. Leave this window open.</p></div></div>
 
 <script>
 "use strict";
@@ -530,7 +537,12 @@ function renderLive(){
     else { t.className = "livetag"; t.textContent = ""; card.classList.remove("islive"); }
   }
   const au = S.appUpdate || {}, up = $("#updpill");
-  if (au.newer) { up.style.display = "inline-flex"; $("#updpilltext").textContent = "UPDATE TO " + au.latest; } else up.style.display = "none";
+  if (au.newer) {
+    up.style.display = "inline-flex";
+    $("#updpilltext").textContent = au.stage === "downloading" ? "DOWNLOADING " + (au.progress || 0) + "%" : au.stage === "checking" ? "CHECKING..." : au.stage === "restarting" ? "RESTARTING..." : "UPDATE TO " + au.latest;
+  } else up.style.display = "none";
+  if (au.stage === "restarting") waitForRestart(au.latest);
+  if (au.stage === "failed" && au.stageError && au.stageError !== lastUpdErr) { lastUpdErr = au.stageError; toast(au.stageError, true); }
   const pill = $("#livepill");
   if (liveOn.length) { pill.style.display = "inline-flex"; pill.dataset.stream = liveOn[0]; $("#livepilltext").textContent = "SLANGER IS LIVE ON " + liveOn.map(k => PLAT[k].toUpperCase()).join(" + "); }
   else { pill.style.display = "none"; delete pill.dataset.stream; }
@@ -964,7 +976,7 @@ function renderSettings(){
       if (a.busy && !a.time) return "checking GitHub...";
       if (a.error && !a.latest) return `<span class="s-warn">could not check GitHub (${esc(a.error)})</span>`;
       if (a.latest) return `up to date (checked ${esc(ago(a.time))})`;
-      return "not checked yet"; })()}</span><button class="btn${(S.appUpdate || {}).newer ? " y" : ""}" id="s-appupd">${(S.appUpdate || {}).newer ? "Get the new version" : "Download page"}</button></div>
+      return "not checked yet"; })()}</span>${(S.appUpdate || {}).canInstall ? `<button class="btn y" id="s-appnow">Update now</button>` : ""}<button class="btn" id="s-appupd">Download page</button></div>
     <p class="note">UPDATE opens the new file's page on Nexus: download it there and it is put in place. An update of a mod whose code is running is put in place when the game closes; its settings file is kept.</p>
   </div>
   <div class="sec"><h3>Folders</h3>
@@ -1017,7 +1029,34 @@ $("#wrefresh").addEventListener("click", () => loadWorkshop(true, true));
 document.querySelectorAll("[data-wt]").forEach(c => c.addEventListener("click", () => {
   WS.type = c.dataset.wt; document.querySelectorAll("[data-wt]").forEach(x => x.classList.toggle("on", x === c)); loadWorkshop(true);
 }));
-$("#updpill").addEventListener("click", () => { api("/api/open", { what: "appupdate" }); toast("Opening the download page: unzip the new version over this folder. Your settings and mods stay put."); });
+/* ---------------- one-click update of FREEDOM ---------------- */
+let lastUpdErr = "", restartWait = false;
+async function startAppUpdate(){
+  const au = (S && S.appUpdate) || {};
+  if (["downloading", "checking", "restarting"].includes(au.stage)) return;
+  if (!au.canInstall) { api("/api/open", { what: "appupdate" }); toast("Opening the download page: unzip the new version over this folder. Your settings and mods stay put."); return; }
+  if (!confirm("Update FREEDOM Mod Manager to " + au.latest + " now?\n\nIt downloads the new version from GitHub, closes, puts it in place and opens again by itself (about 10 seconds).\nYour settings, mods and profiles stay put.")) return;
+  lastUpdErr = "";
+  await act("/api/selfupdate", {});
+}
+function waitForRestart(want){
+  if (restartWait) return; restartWait = true;
+  $("#updwait").style.display = "flex"; $("#updwaitv").textContent = want;
+  const t0 = Date.now(), old = S && S.app ? S.app.version : "";
+  let wentDown = false;
+  const tick = async () => {
+    // reload as soon as a FREEDOM other than this old one answers: the new version, one too old to say its
+    // version, or anything after the old one went away (also when a failed update put the old one back)
+    try {
+      const r = await (await fetch("/api/ping", { cache: "no-store" })).json();
+      if (r && r.app && (r.version === want || !r.version || wentDown || r.version !== old)) { location.reload(); return; }
+    } catch (e) { wentDown = true; }
+    if (Date.now() - t0 > 90000) { $("#updwaitmsg").innerHTML = "This is taking longer than it should. Start FREEDOM Mod Manager again from its shortcut; if it still shows the old version, see data\\fmm.log."; return; }
+    setTimeout(tick, 1000);
+  };
+  setTimeout(tick, 2500);
+}
+$("#updpill").addEventListener("click", startAppUpdate);
 $("#mhcat").addEventListener("change", () => { MH.sel = ""; $("#mhside").classList.remove("on"); loadModHub(true); });
 $("#mhq").addEventListener("input", renderMhList);
 $("#mhrefresh").addEventListener("click", () => loadModHub(true, true));
@@ -1078,7 +1117,7 @@ $("#lprob").addEventListener("change", renderLog);
 $("#play").addEventListener("click", () => { if (!S || !S.game.running) act("/api/play", {}); });
 
 document.addEventListener("click", async e => {
-  const t = e.target.closest("[data-install],[data-cancel],[data-nexus],[data-mod],[data-key],[data-toggle],[data-uninstall],[data-openfolder],[data-readme],[data-link],[data-unlink],[data-closeside],[data-dismiss],[data-showinst],[data-goto],[data-sel],[data-cfgfile],#chk2,#s-appupd,#s-savekey,#s-delkey,#s-keypage,#s-chk,#s-savefolders,#s-data,#s-quit");
+  const t = e.target.closest("[data-install],[data-cancel],[data-nexus],[data-mod],[data-key],[data-toggle],[data-uninstall],[data-openfolder],[data-readme],[data-link],[data-unlink],[data-closeside],[data-dismiss],[data-showinst],[data-goto],[data-sel],[data-cfgfile],#chk2,#s-appupd,#s-appnow,#s-savekey,#s-delkey,#s-keypage,#s-chk,#s-savefolders,#s-data,#s-quit");
   if (!t) return;
   const d = t.dataset;
   if (d.install !== undefined) {
@@ -1113,6 +1152,7 @@ document.addEventListener("click", async e => {
   if (t.id === "s-keypage") { api("/api/open", { what: "apikeypage" }); return; }
   if (t.id === "s-chk") { toast("Asking Nexus and GitHub..."); act("/api/checkupdates", {}, () => { renderSettings(); setTimeout(() => refresh().then(() => renderSettings()), 2500); }); return; }
   if (t.id === "s-appupd") { api("/api/open", { what: "appupdate" }); return; }
+  if (t.id === "s-appnow") { startAppUpdate(); return; }
   if (t.id === "s-savefolders") { act("/api/settings", { gameFolder: $("#s-game").value, profileFolder: $("#s-prof").value, fsFolder: $("#s-fs").value, downloadsFolder: $("#s-dl").value }, () => renderSettings()); return; }
   if (t.id === "s-data") { api("/api/open", { what: "data" }); return; }
   if (t.id === "s-quit") { if (confirm("Close FREEDOM Mod Manager? Downloads you start on Nexus are not picked up while it is closed.")) { await api("/api/quit", {}); window.close(); } return; }

@@ -49,7 +49,7 @@ You need Windows 10 or 11 and Dirt Town on Steam (and/or Farming Simulator 25).
 4. **Run `Setup.cmd`** and press Install. It makes a desktop shortcut and opens the manager.
    If Windows says "Windows protected your PC", click **More info > Run anyway**.
 
-**Updating:** FREEDOM tells you when a new version is out (a green UPDATE button at the top). Extract the new zip over your old FREEDOM folder. Your settings and mods stay put.
+**Updating:** one click. When a new version is out, press the green **UPDATE** button at the top: FREEDOM downloads it from this page, checks it, and restarts into the new version by itself. Your settings and mods stay put. (On 1.8.1 or older, download the zip once and extract it over your FREEDOM folder.)
 
 Most Dirt Town mods need the free Dirt Town Mod Loader: open the **Mod Loader** tab and follow the "install it" link.
 

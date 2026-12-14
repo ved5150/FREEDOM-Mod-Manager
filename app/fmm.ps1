@@ -4,7 +4,7 @@ param([string]$Nxm = '', [switch]$NoWindow)
 
 $ErrorActionPreference = 'Stop'
 $AppName    = "FREEDOM Mod Manager"
-$AppVersion = '1.8.1'
+$AppVersion = '1.8.2'
 $AppDir     = $PSScriptRoot
 $Root       = Split-Path -Parent $AppDir
 $DataDir    = Join-Path $Root 'data'
@@ -2107,7 +2107,8 @@ function Start-LiveCheck {
 # ------------------------------------------------------------------ new versions of FREEDOM itself (GitHub releases)
 $AppRepo = 'ved5150/FREEDOM-Mod-Manager'
 $AppReleases = "https://github.com/$AppRepo/releases/latest"
-$script:AppUpd = [hashtable]::Synchronized(@{ busy = $false; latest = ''; url = ''; download = ''; notes = ''; time = ''; error = '' })
+$script:AppUpd = [hashtable]::Synchronized(@{ busy = $false; latest = ''; url = ''; download = ''; digest = ''; size = 0L; notes = ''; time = ''; error = '' })
+$script:QuitAt = $null
 $script:AppUpdPs = $null; $script:AppUpdNext = [datetime]::MinValue; $script:AppUpdSeen = ''
 
 function Start-AppUpdateCheck {
@@ -2128,7 +2129,8 @@ function Start-AppUpdateCheck {
         $tag = [string]$d['tag_name']
         if ($tag -notmatch '^v?(\d+(\.\d+){1,3})$') { throw "Unexpected release tag '$tag'." }
         $U.latest = $matches[1]; $U.url = [string]$d['html_url']; $U.notes = [string]$d['body']; $U.download = ''
-        foreach ($a in @($d['assets'])) { if ([string]$a['name'] -like '*.zip') { $U.download = [string]$a['browser_download_url']; break } }
+        $U.digest = ''; $U.size = 0
+        foreach ($a in @($d['assets'])) { if ([string]$a['name'] -like '*.zip') { $U.download = [string]$a['browser_download_url']; $U.digest = [string]$a['digest']; $U.size = [long]$a['size']; break } }
         $U.error = ''
       } catch { $U.error = $_.Exception.Message }
       finally { $U.time = (Get-Date).ToString('o'); $U.busy = $false }
@@ -2150,14 +2152,130 @@ function Update-AppUpdateNotice {
   if ($u.error) { Log "update check (GitHub): $($u.error)"; return }
   if (Test-NewerVersion $u.latest $AppVersion) {
     Log "update check: FREEDOM $($u.latest) is out (this is $AppVersion)"
-    Add-Message ('app-update-' + $u.latest) 'info' "FREEDOM Mod Manager $($u.latest) is out" "You have $AppVersion. Press the green UPDATE button at the top to get it: unzip it over this folder, your settings and mods stay put."
+    Add-Message ('app-update-' + $u.latest) 'info' "FREEDOM Mod Manager $($u.latest) is out" "You have $AppVersion. Press the green UPDATE button at the top: FREEDOM updates itself and opens again in a few seconds. Your settings and mods stay put."
     $script:StateDirty = $true
   }
 }
 
 function Get-AppUpdateState {
-  $u = $script:AppUpd
-  return @{ latest = [string]$u.latest; newer = [bool](Test-NewerVersion $u.latest $AppVersion); url = $(if ($u.url) { [string]$u.url } else { $AppReleases }); time = [string]$u.time; error = [string]$u.error; busy = [bool]$u.busy }
+  $u = $script:AppUpd; $s = $script:SelfUpd
+  $pct = 0; if ($s.total -gt 0) { $pct = [int](100 * $s.got / $s.total) }
+  return @{ latest = [string]$u.latest; newer = [bool](Test-NewerVersion $u.latest $AppVersion); url = $(if ($u.url) { [string]$u.url } else { $AppReleases }); time = [string]$u.time; error = [string]$u.error; busy = [bool]$u.busy
+    canInstall = [bool]($u.download -and (Test-NewerVersion $u.latest $AppVersion)); stage = [string]$s.stage; progress = $pct; stageError = [string]$s.error }
+}
+
+# ------------------------------------------------------------------ one-click update of FREEDOM itself
+# 1. download the release zip from GitHub (background)  2. check it: GitHub's sha256, the right version, all the files
+# 3. unpack it to data\update\new  4. a small helper waits until this copy has closed, puts the new files in place
+#    (keeping a backup and data\ with your settings), and starts FREEDOM again; the open window reloads by itself.
+$script:SelfUpd = [hashtable]::Synchronized(@{ stage = ''; error = ''; got = 0L; total = 0L; done = $false; version = ''; file = '' })
+$script:SelfUpdPs = $null
+$UpdDir = Join-Path $DataDir 'update'
+
+function Start-SelfUpdate {
+  $u = $script:AppUpd; $s = $script:SelfUpd
+  if ($s.stage -in @('downloading', 'checking', 'restarting')) { return @{ ok = $true; message = 'The update is already on its way.' } }
+  if (-not (Test-NewerVersion $u.latest $AppVersion)) { throw "This is already the newest FREEDOM ($AppVersion)." }
+  $url = [string]$u.download
+  if ($url -notmatch ('^https://github\.com/' + [regex]::Escape($AppRepo) + '/releases/download/v?[0-9.]+/[A-Za-z0-9._-]+\.zip$')) { throw 'The new version has no download FREEDOM trusts: get it from the download page instead.' }
+  if ($script:Transfers.Count -gt 0) { throw 'A mod is still downloading: update FREEDOM when it is done.' }
+  if (@($State['jobs'] | Where-Object { (G $_ 'state') -eq 'installing' }).Count) { throw 'A mod is still installing: update FREEDOM when it is done.' }
+  New-Item -ItemType Directory -Path $UpdDir -Force | Out-Null
+  $dest = Join-Path $UpdDir ('FREEDOM-' + $u.latest + '.zip')
+  $s.stage = 'downloading'; $s.error = ''; $s.got = 0L; $s.total = [long]$u.size; $s.done = $false; $s.version = [string]$u.latest; $s.file = $dest
+  if ($script:SelfUpdPs) { try { $script:SelfUpdPs.Dispose() } catch {} }
+  $ps = [powershell]::Create()
+  [void]$ps.AddScript({
+      param($url, $dest, $S, $ua)
+      try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $req = [Net.HttpWebRequest]::Create($url); $req.UserAgent = $ua; $req.Timeout = 30000; $req.ReadWriteTimeout = 60000
+        $resp = $req.GetResponse(); if ($resp.ContentLength -gt 0) { $S.total = $resp.ContentLength }
+        if ($resp.ResponseUri.Host -notmatch '(^|\.)github\.com$|(^|\.)githubusercontent\.com$') { throw "unexpected download host $($resp.ResponseUri.Host)" }
+        $in = $resp.GetResponseStream(); $tmp = $dest + '.part'; $out = [IO.File]::Create($tmp)
+        try { $buf = New-Object byte[] 131072; while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) { $out.Write($buf, 0, $n); $S.got += $n; if ($S.got -gt 200MB) { throw 'the download is far too big' } } }
+        finally { $out.Close(); $in.Close(); $resp.Close() }
+        if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Force }
+        Move-Item -LiteralPath $tmp -Destination $dest
+      } catch { $S.error = $_.Exception.Message } finally { $S.done = $true }
+    }).AddArgument($url).AddArgument($dest).AddArgument($s).AddArgument("FreedomsModManager/$AppVersion")
+  [void]$ps.BeginInvoke(); $script:SelfUpdPs = $ps
+  Log "self-update: downloading $($u.latest) from $url"
+  return @{ ok = $true; message = "Downloading FREEDOM $($u.latest)..." }
+}
+
+# called every few seconds: when the download is in, check it and hand over to the helper
+function Step-SelfUpdate {
+  $s = $script:SelfUpd
+  if ($s.stage -ne 'downloading' -or -not $s.done) { return }
+  if ($s.error) { $s.stage = 'failed'; $s.error = "Download failed: $($s.error)"; Log "self-update: $($s.error)"; return }
+  $s.stage = 'checking'
+  try {
+    $file = [string]$s.file; $want = [string]$s.version
+    $dg = [string]$script:AppUpd.digest
+    if ($dg -match '^sha256:([0-9a-fA-F]{64})$') {
+      $have = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+      if ($have -ne $matches[1].ToUpperInvariant()) { throw 'the file is not the one GitHub published (checksum differs)' }
+    } elseif ($script:AppUpd.size -gt 0 -and (Get-Item -LiteralPath $file).Length -ne $script:AppUpd.size) { throw 'the file is not the size GitHub published' }
+    $new = Join-Path $UpdDir 'new'
+    if (Test-Path -LiteralPath $new) { Remove-Item -LiteralPath $new -Recurse -Force }
+    [IO.Compression.ZipFile]::ExtractToDirectory($file, $new)
+    $top = Join-Path $new 'FREEDOM Mod Manager'
+    if (-not (Test-Path -LiteralPath (Join-Path $top 'app\fmm.ps1'))) { throw 'the download does not hold FREEDOM Mod Manager' }
+    $nv = [regex]::Match([IO.File]::ReadAllText((Join-Path $top 'app\fmm.ps1')), "(?m)^\`$AppVersion = '([0-9.]+)'").Groups[1].Value
+    if ($nv -ne $want) { throw "the download is version '$nv', not $want" }
+    foreach ($need in 'app\ui\index.html', 'FREEDOM Mod Manager.cmd') { if (-not (Test-Path -LiteralPath (Join-Path $top $need))) { throw "the download is missing $need" } }
+    $tok = $null; $perr = $null; [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $top 'app\fmm.ps1'), [ref]$tok, [ref]$perr)
+    if ($perr.Count) { throw 'the new version does not read as a valid script' }
+    Write-UpdateHelper
+    $helper = Join-Path $UpdDir 'apply-update.ps1'
+    $a = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$helper`" -WaitPid $PID -Source `"$top`" -Root `"$Root`" -From $AppVersion -To $want"
+    Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $a -WindowStyle Hidden
+    Log "self-update: $want checked, handing over to the helper; closing"
+    $s.stage = 'restarting'
+    $script:QuitAt = (Get-Date).AddSeconds(2)   # let the window see "restarting" first
+  } catch { $s.stage = 'failed'; $s.error = "The update could not be used: $($_.Exception.Message). Nothing was changed."; Log "self-update: $($s.error)" }
+}
+
+function Write-UpdateHelper {
+  $code = @'
+# FREEDOM Mod Manager update helper: waits for FREEDOM to close, puts the new files in place, starts it again.
+param([int]$WaitPid, [string]$Source, [string]$Root, [string]$From, [string]$To)
+$ErrorActionPreference = 'Stop'
+$log = Join-Path $Root 'data\fmm.log'
+function L([string]$m) { try { [IO.File]::AppendAllText($log, ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + '  update: ' + $m + "`r`n")) } catch {} }
+try { $p = Get-Process -Id $WaitPid -ErrorAction Stop; [void]$p.WaitForExit(60000) } catch {}
+Start-Sleep -Milliseconds 800
+$backup = Join-Path $Root ("data\update\backup-$From")
+$files = @(Get-ChildItem -LiteralPath $Source -Recurse -File)
+$done = New-Object System.Collections.ArrayList
+try {
+  if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
+  foreach ($f in $files) {
+    $rel = $f.FullName.Substring($Source.Length).TrimStart('\')
+    $dst = Join-Path $Root $rel
+    if (Test-Path -LiteralPath $dst) { $b = Join-Path $backup $rel; New-Item -ItemType Directory -Path (Split-Path -Parent $b) -Force | Out-Null; Copy-Item -LiteralPath $dst -Destination $b -Force }
+  }
+  foreach ($f in $files) {
+    $rel = $f.FullName.Substring($Source.Length).TrimStart('\')
+    $dst = Join-Path $Root $rel
+    New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
+    $ok = $false
+    for ($i = 0; $i -lt 10 -and -not $ok; $i++) { try { Copy-Item -LiteralPath $f.FullName -Destination $dst -Force; $ok = $true } catch { Start-Sleep -Milliseconds 500 } }
+    if (-not $ok) { throw "could not replace $rel (is a file open?)" }
+    [void]$done.Add($rel)
+  }
+  L "FREEDOM ${From} -> ${To}, $($files.Count) files put in place (old ones kept in data\update\backup-$From)"
+} catch {
+  L "FAILED, putting $From back: $($_.Exception.Message)"
+  foreach ($rel in $done) { $b = Join-Path $backup $rel; if (Test-Path -LiteralPath $b) { try { Copy-Item -LiteralPath $b -Destination (Join-Path $Root $rel) -Force } catch {} } }
+}
+try { Remove-Item -LiteralPath (Split-Path -Parent $Source) -Recurse -Force } catch {}
+try { Get-ChildItem -LiteralPath (Join-Path $Root 'data\update') -Filter 'FREEDOM-*.zip' -File | Remove-Item -Force } catch {}
+Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Root 'app\fmm.ps1')`" -NoWindow" -WorkingDirectory $Root
+L 'started FREEDOM again'
+'@
+  [IO.File]::WriteAllText((Join-Path $UpdDir 'apply-update.ps1'), $code, $Utf8)
 }
 
 # ------------------------------------------------------------------ old copies of the mod loader
@@ -2418,7 +2536,8 @@ function Api-Profile([string]$action, [string]$name) {
 
 function Handle-Api([string]$method, [string]$path, $q, $body, [string]$uploadFile) {
   switch ($path) {
-    '/api/ping' { return @{ ok = $true; app = $AppName } }
+    '/api/ping' { return @{ ok = $true; app = $AppName; version = $AppVersion } }
+    '/api/selfupdate' { return Start-SelfUpdate }
     '/api/state' { return Api-State }
     '/api/browse' {
       if ((G $q 'refresh') -eq '1') { Refresh-Catalog $true } else { Refresh-Catalog $false }
@@ -2747,6 +2866,16 @@ if ($llog0.build) {
   $State['lastBuild'] = $llog0.build
 }
 foreach ($m in $State['messages']) { if ((G $m 'id') -eq 'welcome') { $m['title'] = "Welcome to $AppName!" } }
+# "FREEDOM x is out" notes for this version or older are done with once it is installed
+for ($i = $State['messages'].Count - 1; $i -ge 0; $i--) {
+  $mid = [string](G $State['messages'][$i] 'id')
+  if ($mid -match '^app-update-([0-9.]+)$' -and -not (Test-NewerVersion $matches[1] $AppVersion)) { $State['messages'].RemoveAt($i); $script:StateDirty = $true }
+}
+$upDir0 = Join-Path $DataDir 'update'
+if (Test-Path -LiteralPath $upDir0) {
+  # keep only the newest backup of a replaced version
+  @(Get-ChildItem -LiteralPath $upDir0 -Directory -Filter 'backup-*' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -Skip 1) | ForEach-Object { try { Remove-Item -LiteralPath $_.FullName -Recurse -Force } catch {} }
+}
 if ($script:Cur.kind -eq 'dirttown' -and $script:GameDir) {
   $lv = Get-LoaderVersionOf (Join-Path $script:GameDir 'version.dll')
   if ($lv -and $lv -ne [string](G $State 'loaderSeen')) {
@@ -2787,6 +2916,8 @@ while (-not $script:Quit) {
         if ((Get-Date) -ge $script:AppUpdNext) { $script:AppUpdNext = (Get-Date).AddHours(6); Start-AppUpdateCheck }
       }
       Update-AppUpdateNotice
+      Step-SelfUpdate
+      if ($script:QuitAt -and (Get-Date) -ge $script:QuitAt) { Log 'closing for the update'; $script:Quit = $true }
       if ($script:StateDirty) { Save-State }
       # close when no window has asked for anything for 4 minutes, unless something is still going on
       $busy = $script:Transfers.Count -gt 0 -or $State['pending'].Count -gt 0 -or @($State['jobs'] | Where-Object { (G $_ 'state') -eq 'deferred' }).Count -gt 0
