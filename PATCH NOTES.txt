@@ -2,6 +2,15 @@ FREEDOM MOD MANAGER - PATCH NOTES
 A mod manager for Dirt Town, made for SLANGER
 ===================================================
 
+v1.8.1 - FREEDOM tells you when it has an update
+- FREEDOM now checks for new versions of itself (when it starts, then every 6 hours).
+  When one is out, a green UPDATE button shows at the top: it opens the download page.
+  Unzip the new version over your FREEDOM folder; your settings and mods stay put.
+- SETTINGS > Updates shows your FREEDOM version and whether a newer one is out.
+  CHECK NOW checks FREEDOM and your Nexus mods together.
+- Turned off with the rest of the update checks ("Don't check for updates").
+- Download page: https://github.com/ved5150/FREEDOM-Mod-Manager/releases/latest
+
 v1.8.0 - Ready for the Dirt Town December 13 update (vehicle mods on the Steam Workshop)
 - New STEAM WORKSHOP tab: browse every Dirt Town Workshop item without leaving FREEDOM. Search, sort
   (trending, most subscribed, newest, recently updated), filter vehicle mods or sites, load more pages.

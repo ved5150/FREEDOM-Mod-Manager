@@ -158,6 +158,8 @@ input[type=range]{accent-color:var(--y);width:220px}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
 .livepill{display:none;align-items:center;gap:8px;background:#2a0a10;border:1px solid #e8173a;color:#fff;border-radius:16px;padding:6px 14px;margin-right:16px;font-family:var(--head);letter-spacing:.08em;font-size:.85rem;cursor:pointer;box-shadow:0 0 14px #ff2a4a55}
 .livepill .ld{width:9px;height:9px;border-radius:50%;background:#ff2a4a;box-shadow:0 0 8px #ff2a4a;animation:pulse 1.4s infinite}
+.updpill{white-space:nowrap;flex:none;background:#0f2210;border-color:var(--green);box-shadow:0 0 14px #6cc26d55}
+.updpill .ld{background:var(--green);box-shadow:0 0 8px var(--green)}
 nav .livenav{display:inline-block;margin-left:7px;background:#e8173a;color:#fff;border-radius:3px;font-size:.66rem;padding:1px 5px;vertical-align:2px;animation:pulse 1.4s infinite}
 footer{flex:none;display:flex;align-items:center;gap:14px;padding:10px 22px;background:var(--bg2);border-top:1px solid var(--line);font-size:.84rem;color:var(--muted)}
 .play{background:var(--fire);color:#1a0b02;box-shadow:0 0 18px #ff6a1a44;border:0;border-radius:6px;padding:10px 26px;font-family:var(--head);font-weight:700;font-size:1rem;letter-spacing:.08em;cursor:pointer}
@@ -179,6 +181,7 @@ footer{flex:none;display:flex;align-items:center;gap:14px;padding:10px 22px;back
     <div class="sub" id="sub">Dirt Town mod manager</div>
   </div>
   <div class="sp"></div>
+  <button class="livepill updpill" id="updpill" title="A new version of FREEDOM Mod Manager is out: opens its download page"><span class="ld"></span><span id="updpilltext">UPDATE FREEDOM</span></button>
   <button class="livepill" id="livepill"><span class="ld"></span><span id="livepilltext">SLANGER IS LIVE</span></button>
   <div class="gamepick"><label for="gamepick">GAME</label><select id="gamepick"></select></div>
   <div class="gamechip"><span class="dot" id="gdot"></span><span id="gtext">Dirt Town is not running</span></div>
@@ -526,6 +529,8 @@ function renderLive(){
     else if (L[k] === false) { t.className = "livetag off"; t.textContent = "offline"; card.classList.remove("islive"); }
     else { t.className = "livetag"; t.textContent = ""; card.classList.remove("islive"); }
   }
+  const au = S.appUpdate || {}, up = $("#updpill");
+  if (au.newer) { up.style.display = "inline-flex"; $("#updpilltext").textContent = "UPDATE TO " + au.latest; } else up.style.display = "none";
   const pill = $("#livepill");
   if (liveOn.length) { pill.style.display = "inline-flex"; pill.dataset.stream = liveOn[0]; $("#livepilltext").textContent = "SLANGER IS LIVE ON " + liveOn.map(k => PLAT[k].toUpperCase()).join(" + "); }
   else { pill.style.display = "none"; delete pill.dataset.stream; }
@@ -954,6 +959,12 @@ function renderSettings(){
     <div class="line"><input type="radio" name="upd" id="s-upd0" ${!st.checkUpdates ? "checked" : ""}><label for="s-upd0">Don't check for updates</label></div>
     <div class="line"><input type="range" id="s-every" min="15" max="360" step="15" value="${+st.checkEvery||60}"><span>Check every <b id="s-everyv">${+st.checkEvery||60}</b> minutes</span></div>
     <div class="line"><span class="note">Last check: ${esc(S.lastUpdateCheck ? ago(S.lastUpdateCheck) : "never")}</span><button class="btn" id="s-chk">Check now</button></div>
+    <div class="line"><span class="note">FREEDOM Mod Manager ${esc(S.app.version)}: ${(() => { const a = S.appUpdate || {};
+      if (a.newer) return `<b class="s-ok">version ${esc(a.latest)} is out</b>`;
+      if (a.busy && !a.time) return "checking GitHub...";
+      if (a.error && !a.latest) return `<span class="s-warn">could not check GitHub (${esc(a.error)})</span>`;
+      if (a.latest) return `up to date (checked ${esc(ago(a.time))})`;
+      return "not checked yet"; })()}</span><button class="btn${(S.appUpdate || {}).newer ? " y" : ""}" id="s-appupd">${(S.appUpdate || {}).newer ? "Get the new version" : "Download page"}</button></div>
     <p class="note">UPDATE opens the new file's page on Nexus: download it there and it is put in place. An update of a mod whose code is running is put in place when the game closes; its settings file is kept.</p>
   </div>
   <div class="sec"><h3>Folders</h3>
@@ -967,7 +978,7 @@ function renderSettings(){
     <div class="line"><input type="checkbox" id="s-live" ${S.live && S.live.on ? "checked" : ""}><label for="s-live">Show when Slanger is live (checks his Twitch, Kick, YouTube and TikTok pages every 2 minutes while this window is open)</label></div>
     <div class="line"><input type="range" id="s-text" min="80" max="140" step="5" value="${+st.textSize||100}"><span>Text size <b id="s-textv">${+st.textSize||100}</b>%</span></div>
     <div class="line"><button class="btn" id="s-data">Open my settings folder</button><button class="btn" id="s-quit">Close FREEDOM Mod Manager</button></div>
-    <p class="note">FREEDOM Mod Manager ${esc(S.app.version)}. It sends nothing about you anywhere: it asks Nexus Mods for the list of mods and their versions, asks the Steam Workshop for its list of Dirt Town items when you open that tab, reads the GIANTS ModHub pages when you open the ModHub tab (Farming Simulator 25), and (if switched on above) looks at Slanger's channel pages to see if he is live. Switched-off mods are renamed with a _ in front (the loader skips those); uninstalled mods go to the Recycle Bin.</p>
+    <p class="note">FREEDOM Mod Manager ${esc(S.app.version)}. It sends nothing about you anywhere: it asks Nexus Mods for the list of mods and their versions, asks the Steam Workshop for its list of Dirt Town items when you open that tab, reads the GIANTS ModHub pages when you open the ModHub tab (Farming Simulator 25), asks GitHub for the newest FREEDOM version (unless update checks are off), and (if switched on above) looks at Slanger's channel pages to see if he is live. Switched-off mods are renamed with a _ in front (the loader skips those); uninstalled mods go to the Recycle Bin.</p>
   </div>`;
 }
 
@@ -1006,6 +1017,7 @@ $("#wrefresh").addEventListener("click", () => loadWorkshop(true, true));
 document.querySelectorAll("[data-wt]").forEach(c => c.addEventListener("click", () => {
   WS.type = c.dataset.wt; document.querySelectorAll("[data-wt]").forEach(x => x.classList.toggle("on", x === c)); loadWorkshop(true);
 }));
+$("#updpill").addEventListener("click", () => { api("/api/open", { what: "appupdate" }); toast("Opening the download page: unzip the new version over this folder. Your settings and mods stay put."); });
 $("#mhcat").addEventListener("change", () => { MH.sel = ""; $("#mhside").classList.remove("on"); loadModHub(true); });
 $("#mhq").addEventListener("input", renderMhList);
 $("#mhrefresh").addEventListener("click", () => loadModHub(true, true));
@@ -1066,7 +1078,7 @@ $("#lprob").addEventListener("change", renderLog);
 $("#play").addEventListener("click", () => { if (!S || !S.game.running) act("/api/play", {}); });
 
 document.addEventListener("click", async e => {
-  const t = e.target.closest("[data-install],[data-cancel],[data-nexus],[data-mod],[data-key],[data-toggle],[data-uninstall],[data-openfolder],[data-readme],[data-link],[data-unlink],[data-closeside],[data-dismiss],[data-showinst],[data-goto],[data-sel],[data-cfgfile],#chk2,#s-savekey,#s-delkey,#s-keypage,#s-chk,#s-savefolders,#s-data,#s-quit");
+  const t = e.target.closest("[data-install],[data-cancel],[data-nexus],[data-mod],[data-key],[data-toggle],[data-uninstall],[data-openfolder],[data-readme],[data-link],[data-unlink],[data-closeside],[data-dismiss],[data-showinst],[data-goto],[data-sel],[data-cfgfile],#chk2,#s-appupd,#s-savekey,#s-delkey,#s-keypage,#s-chk,#s-savefolders,#s-data,#s-quit");
   if (!t) return;
   const d = t.dataset;
   if (d.install !== undefined) {
@@ -1099,7 +1111,8 @@ document.addEventListener("click", async e => {
   if (t.id === "s-savekey") { const k = $("#s-key").value.trim(); if (!k) { toast("Paste your key first.", true); return; } toast("Checking the key with Nexus..."); act("/api/apikey", { key: k }, () => renderSettings()); return; }
   if (t.id === "s-delkey") { act("/api/apikey", { key: "" }, () => renderSettings()); return; }
   if (t.id === "s-keypage") { api("/api/open", { what: "apikeypage" }); return; }
-  if (t.id === "s-chk") { toast("Asking Nexus..."); act("/api/checkupdates", {}, () => renderSettings()); return; }
+  if (t.id === "s-chk") { toast("Asking Nexus and GitHub..."); act("/api/checkupdates", {}, () => { renderSettings(); setTimeout(() => refresh().then(() => renderSettings()), 2500); }); return; }
+  if (t.id === "s-appupd") { api("/api/open", { what: "appupdate" }); return; }
   if (t.id === "s-savefolders") { act("/api/settings", { gameFolder: $("#s-game").value, profileFolder: $("#s-prof").value, fsFolder: $("#s-fs").value, downloadsFolder: $("#s-dl").value }, () => renderSettings()); return; }
   if (t.id === "s-data") { api("/api/open", { what: "data" }); return; }
   if (t.id === "s-quit") { if (confirm("Close FREEDOM Mod Manager? Downloads you start on Nexus are not picked up while it is closed.")) { await api("/api/quit", {}); window.close(); } return; }

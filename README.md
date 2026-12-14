@@ -49,13 +49,13 @@ You need Windows 10 or 11 and Dirt Town on Steam (and/or Farming Simulator 25).
 4. **Run `Setup.cmd`** and press Install. It makes a desktop shortcut and opens the manager.
    If Windows says "Windows protected your PC", click **More info > Run anyway**.
 
-**Updating:** extract the new zip over your old FREEDOM folder. Your settings and mods stay put.
+**Updating:** FREEDOM tells you when a new version is out (a green UPDATE button at the top). Extract the new zip over your old FREEDOM folder. Your settings and mods stay put.
 
 Most Dirt Town mods need the free Dirt Town Mod Loader: open the **Mod Loader** tab and follow the "install it" link.
 
 ## Is it safe?
 
-FREEDOM is a set of plain PowerShell scripts and one web page, so you can open and read every file. It runs only on your PC and sends nothing about you anywhere. It only talks to Nexus Mods, the Steam Workshop and GIANTS ModHub to list mods, and (if you leave it on) to Slanger's channel pages to see if he's live.
+FREEDOM is a set of plain PowerShell scripts and one web page, so you can open and read every file. It runs only on your PC and sends nothing about you anywhere. It only talks to Nexus Mods, the Steam Workshop and GIANTS ModHub to list mods, to GitHub to see if a new FREEDOM version is out, and (if you leave it on) to Slanger's channel pages to see if he's live.
 
 Some antivirus programs distrust any unsigned script. If yours blocks it, allow it in Windows Security > Protection history.
 

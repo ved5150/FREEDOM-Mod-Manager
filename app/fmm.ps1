@@ -4,7 +4,7 @@ param([string]$Nxm = '', [switch]$NoWindow)
 
 $ErrorActionPreference = 'Stop'
 $AppName    = "FREEDOM Mod Manager"
-$AppVersion = '1.8.0'
+$AppVersion = '1.8.1'
 $AppDir     = $PSScriptRoot
 $Root       = Split-Path -Parent $AppDir
 $DataDir    = Join-Path $Root 'data'
@@ -2104,6 +2104,62 @@ function Start-LiveCheck {
   $script:LivePs = $ps
 }
 
+# ------------------------------------------------------------------ new versions of FREEDOM itself (GitHub releases)
+$AppRepo = 'ved5150/FREEDOM-Mod-Manager'
+$AppReleases = "https://github.com/$AppRepo/releases/latest"
+$script:AppUpd = [hashtable]::Synchronized(@{ busy = $false; latest = ''; url = ''; download = ''; notes = ''; time = ''; error = '' })
+$script:AppUpdPs = $null; $script:AppUpdNext = [datetime]::MinValue; $script:AppUpdSeen = ''
+
+function Start-AppUpdateCheck {
+  if ($script:AppUpd.busy) { return }
+  if ($script:AppUpdPs) { try { $script:AppUpdPs.Dispose() } catch {}; $script:AppUpdPs = $null }
+  $script:AppUpd.busy = $true
+  $ps = [powershell]::Create()
+  [void]$ps.AddScript({
+      param($U, $repo, $ua)
+      try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $r = [Net.HttpWebRequest]::Create("https://api.github.com/repos/$repo/releases/latest")
+        $r.UserAgent = $ua; $r.Accept = 'application/vnd.github+json'; $r.Timeout = 10000; $r.ReadWriteTimeout = 10000
+        $resp = $r.GetResponse(); $sr = New-Object IO.StreamReader($resp.GetResponseStream(), [Text.Encoding]::UTF8); $t = $sr.ReadToEnd(); $sr.Close(); $resp.Close()
+        Add-Type -AssemblyName System.Web.Extensions
+        $js = New-Object Web.Script.Serialization.JavaScriptSerializer; $js.MaxJsonLength = [int]::MaxValue
+        $d = $js.DeserializeObject($t)
+        $tag = [string]$d['tag_name']
+        if ($tag -notmatch '^v?(\d+(\.\d+){1,3})$') { throw "Unexpected release tag '$tag'." }
+        $U.latest = $matches[1]; $U.url = [string]$d['html_url']; $U.notes = [string]$d['body']; $U.download = ''
+        foreach ($a in @($d['assets'])) { if ([string]$a['name'] -like '*.zip') { $U.download = [string]$a['browser_download_url']; break } }
+        $U.error = ''
+      } catch { $U.error = $_.Exception.Message }
+      finally { $U.time = (Get-Date).ToString('o'); $U.busy = $false }
+    }).AddArgument($script:AppUpd).AddArgument($AppRepo).AddArgument("FreedomsModManager/$AppVersion")
+  [void]$ps.BeginInvoke()
+  $script:AppUpdPs = $ps
+}
+
+function Test-NewerVersion([string]$a, [string]$b) {
+  # true when version $a is newer than version $b
+  try { return ([version]$a) -gt ([version]$b) } catch { return $false }
+}
+
+# called every few seconds: turns a finished check into a message once
+function Update-AppUpdateNotice {
+  $u = $script:AppUpd
+  if ($u.busy -or -not $u.time -or $u.time -eq $script:AppUpdSeen) { return }
+  $script:AppUpdSeen = $u.time
+  if ($u.error) { Log "update check (GitHub): $($u.error)"; return }
+  if (Test-NewerVersion $u.latest $AppVersion) {
+    Log "update check: FREEDOM $($u.latest) is out (this is $AppVersion)"
+    Add-Message ('app-update-' + $u.latest) 'info' "FREEDOM Mod Manager $($u.latest) is out" "You have $AppVersion. Press the green UPDATE button at the top to get it: unzip it over this folder, your settings and mods stay put."
+    $script:StateDirty = $true
+  }
+}
+
+function Get-AppUpdateState {
+  $u = $script:AppUpd
+  return @{ latest = [string]$u.latest; newer = [bool](Test-NewerVersion $u.latest $AppVersion); url = $(if ($u.url) { [string]$u.url } else { $AppReleases }); time = [string]$u.time; error = [string]$u.error; busy = [bool]$u.busy }
+}
+
 # ------------------------------------------------------------------ old copies of the mod loader
 function Get-LoaderVersionOf([string]$dll) {
   try {
@@ -2227,6 +2283,7 @@ function Api-State {
     jobs = $State['jobs']; pending = $State['pending'].Count; transfers = $script:Transfers.Count
     messages = $msgs; settings = $st
     lastUpdateCheck = [string](G $State 'lastUpdateCheck')
+    appUpdate = (Get-AppUpdateState)
     catalogCount = $(if ($script:Catalog) { $script:Catalog.Count } else { 0 }); catalogError = $script:CatalogError
     profiles = @($State['profiles'].Keys)
     live = @{ on = [bool](G $Settings 'liveCheck'); twitch = $script:Live.twitch; kick = $script:Live.kick; youtube = $script:Live.youtube; tiktok = $script:Live.tiktok; time = [string]$script:Live.time }
@@ -2433,7 +2490,7 @@ function Handle-Api([string]$method, [string]$path, $q, $body, [string]$uploadFi
       return @{ ok = $true; message = 'Linked.' }
     }
     '/api/unlink' { $State['links'][[string](G $body 'key')] = @{ id = -1 }; $script:StateDirty = $true; $script:Mods = $null; return @{ ok = $true } }
-    '/api/checkupdates' { Check-Updates; return @{ ok = [bool]$script:Catalog; message = $(if ($script:CatalogError) { $script:CatalogError } else { 'Checked Nexus just now.' }) } }
+    '/api/checkupdates' { Start-AppUpdateCheck; $script:AppUpdNext = (Get-Date).AddHours(6); Check-Updates; return @{ ok = [bool]$script:Catalog; message = $(if ($script:CatalogError) { $script:CatalogError } else { 'Checked Nexus just now.' }) } }
     '/api/config' {
       if ($method -eq 'POST') { Write-IniValue ([string](G $body 'file')) ([string](G $body 'name')) ([string](G $body 'value')); return @{ ok = $true; message = 'Saved. The game picks it up within a second.' } }
       $e = Find-Entry ([string](G $q 'key')); $files = New-Object System.Collections.ArrayList
@@ -2472,6 +2529,7 @@ function Handle-Api([string]$method, [string]$path, $q, $body, [string]$uploadFi
         'modhub' { $mid = [string](G $body 'id'); $mt = [string]$script:Cur['modhub']; if ($mid -match '^\d+$' -and $mt) { Start-Process "$ModHubSite/mod.php?mod_id=$mid&title=$mt" } }
         'nexus' { Start-Process "https://www.nexusmods.com/$GameDomain/mods/$([int](G $body 'id'))" }
         'apikeypage' { Start-Process 'https://next.nexusmods.com/settings/api-keys' }
+        'appupdate' { $u = [string]$script:AppUpd.url; if ($u -notmatch "^https://github\.com/$([regex]::Escape($AppRepo))/") { $u = $AppReleases }; Start-Process $u }
         default { throw 'Nothing to open.' }
       }
       return @{ ok = $true }
@@ -2725,7 +2783,10 @@ while (-not $script:Quit) {
       if ([bool](G $Settings 'checkUpdates')) {
         $luc = [string](G $State 'lastUpdateCheck'); $mins = [Math]::Max(15, [int](G $Settings 'checkEvery'))
         if (-not $luc -or ((Get-Date) - [datetime]::Parse($luc, $Inv)).TotalMinutes -ge $mins) { Check-Updates }
+        # FREEDOM itself: at start, then every 6 hours (GitHub allows 60 checks an hour)
+        if ((Get-Date) -ge $script:AppUpdNext) { $script:AppUpdNext = (Get-Date).AddHours(6); Start-AppUpdateCheck }
       }
+      Update-AppUpdateNotice
       if ($script:StateDirty) { Save-State }
       # close when no window has asked for anything for 4 minutes, unless something is still going on
       $busy = $script:Transfers.Count -gt 0 -or $State['pending'].Count -gt 0 -or @($State['jobs'] | Where-Object { (G $_ 'state') -eq 'deferred' }).Count -gt 0
