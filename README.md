@@ -25,7 +25,7 @@
 - **Browse Nexus**: every Dirt Town mod on Nexus Mods, with search and sorting. Press Install and the manager does the rest.
 - **Steam Workshop**: browse Dirt Town Workshop vehicle mods and sites without leaving the manager.
 - **Installed**: every mod you have, from Nexus, the game's own format or the Steam Workshop. Switch mods on and off, see updates, and read why a mod didn't load.
-- **Multiplayer**: the host makes a code, friends paste it and get a list of exactly what to download or switch off to match, including a one-click switch to the host's mod loader version. Or the host packs all their mods (Nexus, Steam Workshop and their own) into one zip that friends install with one click.
+- **Multiplayer**: see which Steam friends are in Dirt Town, compare your mods with theirs in one click, and join. Play with only the host's mods, and get your own back with one button. Or the host makes a code, friends paste it and get a list of exactly what to download or switch off to match, including a one-click switch to the host's mod loader version. Or the host packs all their mods (Nexus, Steam Workshop and their own) into one zip that friends install with one click.
 - **Mod Loader**: installs and updates the Dirt Town Mod Loader, and cleans up old copies.
 - **Warnings** when the same mod is installed twice (from Nexus *and* the Workshop).
 
@@ -55,7 +55,7 @@ Most Dirt Town mods need the free Dirt Town Mod Loader: open the **Mod Loader** 
 
 ## Is it safe?
 
-FREEDOM is a set of plain PowerShell scripts and one web page, so you can open and read every file. It runs only on your PC and sends nothing about you anywhere. It only talks to Nexus Mods, the Steam Workshop and GIANTS ModHub to list mods, to GitHub to see if a new FREEDOM version is out, and (if you leave it on) to Slanger's channel pages to see if he's live.
+FREEDOM is a set of plain PowerShell scripts and one web page, so you can open and read every file. It runs only on your PC. While you play Dirt Town, it gives the list of mods you have on (names, versions and file fingerprints) to Steam friends whose FREEDOM asks for it, through Steam; you can switch that off in the Multiplayer tab. Apart from that it sends nothing about you anywhere. It only talks to Nexus Mods, the Steam Workshop and GIANTS ModHub to list mods, to GitHub to see if a new FREEDOM version is out, and (if you leave it on) to Slanger's channel pages to see if he's live.
 
 Some antivirus programs distrust any unsigned script. If yours blocks it, allow it in Windows Security > Protection history.
 
