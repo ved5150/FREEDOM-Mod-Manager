@@ -1,3 +1,4 @@
 # Files for the GitHub page only: left out of the release zip (git archive)
 README.md export-ignore
 .gitattributes export-ignore
+dev export-ignore
