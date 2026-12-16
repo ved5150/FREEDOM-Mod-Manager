@@ -2,7 +2,14 @@ FREEDOM MOD MANAGER - PATCH NOTES
 A mod manager for Dirt Town, made for SLANGER
 ===================================================
 
-v1.8.6 - Play with only the host's mods
+v1.8.6 - Steam friends, and play with only the host's mods
+- New: MULTIPLAYER shows your Steam friends in Dirt Town and who has a game open. "Compare
+  mods" gets their mod list from their FREEDOM through Steam, no code to copy and paste, and
+  "Join" starts Dirt Town and joins them. Your friend needs FREEDOM 1.8.6 or newer open while
+  they play.
+- New: while you play, FREEDOM makes your code by itself and gives it to Steam friends who ask,
+  nobody else. It holds the names, versions and file fingerprints of the mods you have on. You can switch it off
+  in MULTIPLAYER.
 - New: installing a friend's pack now puts in only the host's loader mods. Your own are moved
   aside, untouched, to the folder mods_mine in the game folder. "Back to my mods" in MULTIPLAYER
   brings them back as they were, and keeps the host's for next time ("Use the host's mods from

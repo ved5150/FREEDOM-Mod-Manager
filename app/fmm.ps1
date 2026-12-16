@@ -105,7 +105,7 @@ function Save-JsonFile([string]$path, $obj) {
 $SettingsFile = Join-Path $DataDir 'settings.json'
 $StateFile    = Join-Path $DataDir 'state.json'
 $Settings = Load-JsonFile $SettingsFile
-$defaults = @{ liveCheck = $true; game = 'dirttown'; fsFolder = ''; apiKey = ''; checkUpdates = $true; checkEvery = 60; autoInstallAll = $false; nxmHandler = $false; textSize = 100; gameFolder = ''; profileFolder = ''; downloadsFolder = '' }
+$defaults = @{ liveCheck = $true; shareCode = $true; game = 'dirttown'; fsFolder = ''; apiKey = ''; checkUpdates = $true; checkEvery = 60; autoInstallAll = $false; nxmHandler = $false; textSize = 100; gameFolder = ''; profileFolder = ''; downloadsFolder = '' }
 foreach ($k in $defaults.Keys) { if (-not $Settings.ContainsKey($k)) { $Settings[$k] = $defaults[$k] } }
 
 $State = Load-JsonFile $StateFile
@@ -2425,8 +2425,92 @@ function Get-DataStamp {
   return ''
 }
 
-function Api-MatchFix([string]$code) {
-  $r = Api-Match $code
+# ------------------------------------------------------------------ Steam friends (app\steam.ps1 does the talking)
+$SteamDir = Join-Path $DataDir 'steam'
+$script:SteamJob = @{ mode = ''; proc = $null; out = ''; friend = ''; result = $null }
+$script:SteamFriends = @{}          # id -> connect text, from the last list
+$script:Answerer = $null; $script:MyCode = $null; $script:MyCodeNext = [datetime]::MinValue; $script:AnswerRetry = [datetime]::MinValue
+
+function Start-SteamHelper([string]$mode, [string]$more) {
+  if (-not $script:GameDir) { throw 'The Dirt Town game folder was not found. Set it in Settings, then try again.' }
+  New-Item -ItemType Directory -Path $SteamDir -Force | Out-Null
+  $a = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $AppDir 'steam.ps1')`" -Mode $mode -GameDir `"$($script:GameDir.TrimEnd('\'))`" $more"
+  return (Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $a -WindowStyle Hidden -PassThru)
+}
+
+function Stop-Answerer {
+  if ($script:Answerer) { try { if (-not $script:Answerer.HasExited) { $script:Answerer.Kill() } } catch {}; $script:Answerer = $null }
+}
+
+# $to: a friend's id from the list, or '' for the list itself
+function Start-SteamJob([string]$to) {
+  $j = $script:SteamJob
+  if ($j.proc -and -not $j.proc.HasExited) { throw 'Still asking Steam: one moment.' }
+  $mode = 'list'; $more = ''
+  if ($to) {
+    if (-not $script:SteamFriends.ContainsKey($to)) { throw 'That friend is not in the list any more: press Find friends again.' }
+    $mode = 'ask'; $more = "-To $to"
+  }
+  $out = Join-Path $SteamDir ([guid]::NewGuid().ToString('N') + '.json')
+  $script:SteamJob = @{ mode = $mode; out = $out; friend = $to; result = $null; proc = (Start-SteamHelper $mode "-Out `"$out`" $more") }
+  return @{ ok = $true }
+}
+
+function Get-SteamJob {
+  $j = $script:SteamJob
+  if (-not $j.mode) { return @{ ok = $true; busy = $false; mode = '' } }
+  if (-not $j.result) {
+    $ended = $j.proc.HasExited
+    if (Test-Path -LiteralPath $j.out) {
+      $r = FromJson ([IO.File]::ReadAllText($j.out)); try { Remove-Item -LiteralPath $j.out -Force } catch {}
+      if (-not [bool](G $r 'ok')) {
+        $e = [string](G $r 'error')
+        if ($e -eq 'no answer') { $e = 'No answer. Your friend needs FREEDOM 1.8.6 or newer open, with Dirt Town running. Otherwise ask them for their code or pack.' }
+        $j.result = @{ error = $e }
+      } elseif ($j.mode -eq 'ask') { $j.result = @{ code = [string](G $r 'code') } }
+      else {
+        $script:SteamFriends = @{}; $list = New-Object System.Collections.ArrayList; $fr = G $r 'friends'
+        foreach ($f in @($fr)) { if ($f) { $script:SteamFriends[[string](G $f 'id')] = [string](G $f 'connect'); [void]$list.Add(@{ id = [string](G $f 'id'); name = [string](G $f 'name'); hosting = [bool](G $f 'hosting') }) } }
+        $j.result = @{ friends = $list }
+      }
+    } elseif ($ended) { $j.result = @{ error = 'The Steam helper stopped without an answer. Is Steam running?' } }
+    else { return @{ ok = $true; busy = $true; mode = $j.mode; friend = $j.friend } }
+  }
+  return @{ ok = $true; busy = $false; mode = $j.mode; friend = $j.friend; result = $j.result }
+}
+
+function Api-SteamJoin([string]$id) {
+  if (Game-Running) { throw 'Close Dirt Town first, then press Join.' }
+  $c = [string]$script:SteamFriends[$id]
+  if ($c -notmatch '^\+connect(_lobby)? \d{15,20}$') { throw 'That friend has no open game any more: press Find friends again.' }
+  Start-Process ("steam://run/$SteamAppId//" + [Uri]::EscapeDataString($c) + '/')
+  return @{ ok = $true; message = 'Starting Dirt Town to join your friend. Steam may ask if that is OK.' }
+}
+
+# every few seconds: while Dirt Town runs, keep this PC's code ready and let Steam friends' FREEDOMs ask for it
+function Step-Answerer {
+  $want = $script:Cur.kind -eq 'dirttown' -and $script:GameDir -and [bool](G $Settings 'shareCode') -and (Game-Running)
+  if (-not $want) { if ($script:Answerer -or $script:MyCode) { Stop-Answerer; $script:MyCode = $null }; return }
+  $cf = Join-Path $SteamDir 'mycode.txt'
+  if (-not $script:MyCode) {
+    New-Item -ItemType Directory -Path $SteamDir -Force | Out-Null
+    $script:MyCode = Unpack-Code (Api-Share).code
+    [IO.File]::WriteAllText($cf, (Pack-Code (ToJson $script:MyCode)), $Utf8)
+    $script:MyCodeNext = (Get-Date).AddSeconds(30)
+    Log 'share code ready for Steam friends'
+  } elseif (-not [string](G $script:MyCode 's') -and (Get-Date) -ge $script:MyCodeNext) {
+    # the game writes its data stamp when it starts hosting: add it to the code then
+    $script:MyCodeNext = (Get-Date).AddSeconds(30)
+    $st = Get-DataStamp
+    if ($st) { $script:MyCode['s'] = $st; [IO.File]::WriteAllText($cf, (Pack-Code (ToJson $script:MyCode)), $Utf8) }
+  }
+  if ((-not $script:Answerer -or $script:Answerer.HasExited) -and (Get-Date) -ge $script:AnswerRetry) {
+    $script:AnswerRetry = (Get-Date).AddSeconds(60)
+    $script:Answerer = Start-SteamHelper 'answer' "-CodeFile `"$cf`" -ParentPid $PID"
+  }
+}
+
+function Api-MatchFix([string]$code) {  $r = Api-Match $code
   $n = 0; $errs = New-Object System.Collections.ArrayList
   foreach ($it in $r.items) {
     if (($it.state -eq 'off' -or $it.state -eq 'extra') -and $it.key) {
@@ -3034,6 +3118,8 @@ function Handle-Api([string]$method, [string]$path, $q, $body, [string]$uploadFi
     '/api/share' { return Api-Share }
     '/api/pack' { return Api-Pack }
     '/api/match' { return Api-Match ([string](G $body 'code')) }
+    '/api/friends' { if ($method -eq 'POST') { return Start-SteamJob ([string](G $body 'id')) } else { return Get-SteamJob } }
+    '/api/friends/join' { return Api-SteamJoin ([string](G $body 'id')) }
     '/api/hostmode' { return Api-HostMode ([bool](G $body 'on')) ([string](G $body 'code')) }
     '/api/match/fix' { return Api-MatchFix ([string](G $body 'code')) }
     '/api/link' {
@@ -3111,7 +3197,7 @@ function Handle-Api([string]$method, [string]$path, $q, $body, [string]$uploadFi
     }
     '/api/settings' {
       if ($body.ContainsKey('liveCheck')) { $Settings['liveCheck'] = [bool]$body['liveCheck']; if ($Settings['liveCheck']) { $script:LiveNext = [datetime]::MinValue } else { foreach ($pk in 'twitch', 'kick', 'youtube', 'tiktok') { $script:Live[$pk] = $null } } }
-      foreach ($k in 'checkUpdates', 'autoInstallAll') { if ($body.ContainsKey($k)) { $Settings[$k] = [bool]$body[$k] } }
+      foreach ($k in 'checkUpdates', 'autoInstallAll', 'shareCode') { if ($body.ContainsKey($k)) { $Settings[$k] = [bool]$body[$k] } }
       foreach ($k in 'checkEvery', 'textSize') { if ($body.ContainsKey($k)) { $Settings[$k] = [int]$body[$k] } }
       if ($body.ContainsKey('fsFolder')) { $v = ([string]$body['fsFolder']).Trim(); if ($v -and -not (Test-Path -LiteralPath $v)) { throw "This folder is not there: $v" }; $Settings['fsFolder'] = $v }
       foreach ($k in 'gameFolder', 'profileFolder', 'downloadsFolder') {
@@ -3354,16 +3440,19 @@ while (-not $script:Quit) {
       }
       Update-AppUpdateNotice
       Step-SelfUpdate
+      try { Step-Answerer } catch { Log "share code: $($_.Exception.Message)"; $script:MyCode = $null }
       if ($script:QuitAt -and (Get-Date) -ge $script:QuitAt) { Log 'closing for the update'; $script:Quit = $true }
       if ($script:StateDirty) { Save-State }
       # close when no window has asked for anything for 4 minutes, unless something is still going on
       $busy = $script:Transfers.Count -gt 0 -or $State['pending'].Count -gt 0 -or @($State['jobs'] | Where-Object { (G $_ 'state') -eq 'deferred' }).Count -gt 0
+      if ($script:Answerer -and -not $script:Answerer.HasExited) { $busy = $true; if (((Get-Date) - $script:LastSeen).TotalMinutes -gt 300) { $script:LastSeen = (Get-Date).AddMinutes(-5) } }   # friends can ask while the game runs
       $idle = ((Get-Date) - $script:LastSeen).TotalMinutes
       if (($idle -gt 4 -and -not $busy) -or $idle -gt 360) { Log 'no window for a while: closing'; $script:Quit = $true }
     }
   } catch { Log "loop: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"; Start-Sleep -Milliseconds 200 }
 }
 $listener.Stop()
+Stop-Answerer
 Save-State
 Log 'stopped'
 Write-Host '  Stopped.'

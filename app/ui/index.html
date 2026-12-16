@@ -346,6 +346,13 @@ footer{flex:none;display:flex;align-items:center;gap:14px;padding:10px 22px;back
   <section class="view" id="v-multi">
     <div class="form" style="max-width:1100px">
       <p class="note" style="margin-top:0">Since the December update, Dirt Town downloads the host's own-format mods (and Workshop mods) by itself when you join: those show as AUTO here. Loader mods (code, maps, file edits) still have to match. The host shares a code; friends paste it to see what to install, update or switch off. To play together, the host presses HOST in Dirt Town and sends the game's join link as usual.</p>
+      <div class="sec"><h3>Steam friends in Dirt Town</h3>
+        <p>See who is playing, compare your mods with theirs in one click, and join. For Compare mods your friend needs FREEDOM 1.8.6 or newer open while they play.</p>
+        <div class="btns"><button class="btn y" id="frfind">Find friends</button></div>
+        <div id="frlist"></div>
+        <label class="note" style="display:block;margin-top:8px"><input type="checkbox" id="s-share"> While I play, let my Steam friends' FREEDOM see which mods I have on (names, versions and file fingerprints)</label>
+        <div class="note">Steam can show you as playing Dirt Town for a few seconds while FREEDOM looks.</div>
+      </div>
       <div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">
         <div class="sec" style="flex:1;min-width:340px"><h3>Share my mods (host)</h3>
           <p>Makes a code with the mods you have switched on, their versions and a fingerprint of their files. Send it to your friends (Discord, text...).</p>
@@ -496,7 +503,7 @@ async function refresh(){
   $("#q").placeholder = "Search " + cur.name + " mods...";
   const bn = $("#bnote");
   if (cur.kind === "fs") { bn.style.display = ""; bn.textContent = "Most Farming Simulator 25 mods are on GIANTS ModHub inside the game. Mods you get there land in the same mods folder, so they show up in INSTALLED too, where you can switch them on and off."; } else bn.style.display = "none";
-  if (dt) renderHostMode();
+  if (dt) { renderHostMode(); $("#s-share").checked = !!S.settings.shareCode; }
   $("#sub").textContent = [ "FREEDOM Mod Manager " + S.app.version,
     g.version ? (cur.name + " " + g.version + " " + g.build + " (" + g.branch + ")") : (g.found ? cur.name + " found" : cur.name + " not found"),
     S.modsOn + " mods on",
@@ -1171,6 +1178,7 @@ document.addEventListener("change", e => {
     return;
   }
   if (t.id === "s-auto") act("/api/settings", { autoInstallAll: t.checked });
+  if (t.id === "s-share") act("/api/settings", { shareCode: t.checked });
   if (t.id === "s-live") act("/api/settings", { liveCheck: t.checked });
   if (t.id === "s-nxm") act("/api/settings", { nxmHandler: t.checked });
   if (t.id === "s-upd1" || t.id === "s-upd0") act("/api/settings", { checkUpdates: $("#s-upd1").checked });
@@ -1197,8 +1205,42 @@ function renderHostMode(){
        <div class="note">${h.saved ? "If the host changed their mods since then, install their new pack instead." : "Moving yours aside is enough when the host has no loader mods on. With the host's code pasted above, the ones that are the same as the host's stay."}</div>`;
   if (html !== hostModeHtml) { hostModeHtml = html; $("#hostmode").innerHTML = html; }
 }
-async function compareCode(){
-  const code = $("#hostcode").value.trim(); if (!code) { toast("Paste the host's code first.", true); return; }
+// Steam friends in Dirt Town
+let FR = null, frBusy = "", frNote = "";
+function renderFriends(){
+  const el = $("#frlist"); if (!el) return;
+  const run = S && S.game && S.game.running;
+  el.innerHTML = (frNote ? `<div class="note">${esc(frNote)}</div>` : "") + (FR || []).slice().sort((a,b) => (b.hosting ? 1 : 0) - (a.hosting ? 1 : 0)).map(f =>
+    `<div class="irow" style="cursor:default"><div style="min-width:0;flex:1"><div class="iname">${esc(f.name)}</div><div class="istat ${f.hosting ? "s-ok" : "s-unknown"}">${f.hosting ? "Has a game open" : "In Dirt Town, no open game"}</div></div>
+      <button class="btn y" data-frask="${esc(f.id)}"${frBusy ? " disabled" : ""}>Compare mods</button>${f.hosting ? `<button class="btn" data-frjoin="${esc(f.id)}"${run ? ` disabled title="Close Dirt Town first"` : ""}>Join</button>` : ""}</div>`).join("");
+  $("#frfind").disabled = !!frBusy;
+}
+async function steamJob(id, note){
+  frBusy = id || "list"; frNote = note; renderFriends();
+  let r = await api("/api/friends", { id: id || "" });
+  while (r && r.ok) {
+    await new Promise(x => setTimeout(x, 500));
+    r = await api("/api/friends");
+    if (!r || !r.ok || !r.busy) break;
+  }
+  frBusy = ""; frNote = "";
+  const q = r && r.ok ? r.result : null;
+  if (q && q.error) frNote = q.error;
+  return q && !q.error ? q : null;
+}
+async function findFriends(){
+  const q = await steamJob("", "Asking Steam...");
+  if (q) { FR = q.friends; if (!FR.length) frNote = "None of your Steam friends is in Dirt Town right now."; }
+  renderFriends();
+}
+async function askFriend(id){
+  const f = (FR || []).find(x => x.id === id), n = f ? f.name : "your friend";
+  const q = await steamJob(id, "Asking " + n + "'s FREEDOM for their mods...");
+  if (q) frNote = "Got " + n + "'s mods: compared below.";
+  renderFriends();
+  if (q) { $("#hostcode").value = q.code; compareCode(); }
+}
+async function compareCode(){  const code = $("#hostcode").value.trim(); if (!code) { toast("Paste the host's code first.", true); return; }
   lastCode = code; $("#matchres").innerHTML = `<div class="note">Comparing (checking your files can take a few seconds)...</div>`;
   const r = await api("/api/match", { code });
   if (!r || !r.ok) { $("#matchres").innerHTML = ""; return; }
@@ -1230,6 +1272,9 @@ $("#compare").addEventListener("click", compareCode);
 $("#packmods").addEventListener("click", async () => { toast("Packing your mods..."); await act("/api/pack", {}); });
 document.addEventListener("click", async e => {
   if (e.target.closest("[data-hostpack]")) { $("#file").click(); return; }
+  if (e.target.id === "frfind") { findFriends(); return; }
+  const fa = e.target.closest("[data-frask]"); if (fa) { askFriend(fa.dataset.frask); return; }
+  const fj = e.target.closest("[data-frjoin]"); if (fj) { act("/api/friends/join", { id: fj.dataset.frjoin }); return; }
   if (e.target.id === "hm-on" || e.target.id === "hm-off") {
     const on = e.target.id === "hm-on"; e.target.disabled = true; hostModeHtml = "";
     await act("/api/hostmode", { on, code: on ? $("#hostcode").value.trim() : "" });
