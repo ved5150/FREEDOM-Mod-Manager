@@ -4,7 +4,7 @@ param([string]$Nxm = '', [switch]$NoWindow)
 
 $ErrorActionPreference = 'Stop'
 $AppName    = "FREEDOM Mod Manager"
-$AppVersion = '1.8.5'
+$AppVersion = '1.8.6'
 $AppDir     = $PSScriptRoot
 $Root       = Split-Path -Parent $AppDir
 $DataDir    = Join-Path $Root 'data'
@@ -220,6 +220,8 @@ function Parse-Toml([string]$text) {
 
 # "Cedar Creek 80 2.1 2026-12-07T12-52Z ONiS3SH8j", "Cab Screen-55-2-0-1796500000" -> name, id, version
 function Parse-NexusName([string]$base) {
+  # "<name> <id> <version> <time>": the id is the last number before the version (names can hold numbers too)
+  if ($base -match '^(?<name>.+) (?<id>\d{1,7}) (?<ver>\S+) \d{4}-\d{2}-\d{2}T\d{2}-\d{2}Z') { return @{ name = ([string]$matches['name']).Trim(); id = [int]$matches['id']; version = [string]$matches['ver'] } }
   if ($base -match '^(?<name>.+?)[ -](?<id>\d+)[ -](?<ver>.+?)[ -](?<ts>\d{9,11}|\d{4}-\d{2}-\d{2}T\d{2}-\d{2}Z)') {
     $nm = [string]$matches['name']; $id = [int]$matches['id']; $ver = [string]$matches['ver']; $ts = [string]$matches['ts']
     if ($ts -match '^\d+$') { $ver = $ver -replace '-', '.' }
@@ -855,6 +857,11 @@ function Add-NexusInfo($list) {
     $lk = G $State['links'] $e.key
     if ($lk) {
       $lid = [int](G $lk 'id')
+      if ($lid -gt 0 -and $script:CatalogById.Count -and -not $script:CatalogById.ContainsKey($lid)) {
+        # versions before 1.8.6 could read the wrong number from the file name: read it again
+        $px = Parse-NexusName ([IO.Path]::GetFileNameWithoutExtension([string](G $lk 'file')))
+        if ($px -and $px.id -ne $lid -and $script:CatalogById.ContainsKey([int]$px.id)) { $lid = [int]$px.id; $lk['id'] = $lid; $lk['version'] = $px.version; $script:StateDirty = $true }
+      }
       if ($lid -gt 0) { $e.nexusId = $lid; $e.linked = $true; $v = [string](G $lk 'version'); if ($v) { $e.nexusVersion = $v } }
       elseif ($lid -lt 0) { $e.nexusId = 0 }   # the player said: not this one
     } elseif ($e.nexusId -gt 0) { $e.linked = $true }
@@ -1528,13 +1535,15 @@ function Install-File([string]$file, [int]$nexusId, [string]$nexusVersion, $job)
     # a pack of mods made by a host with "Pack mods for friends"
     if (Test-Path -LiteralPath (Join-Path $root 'fmm-pack.json')) {
       if (Game-Running) { return @{ ok = $false; deferred = $true; message = 'The host''s mods are put in place when Dirt Town closes.' } }
-      $mods = Get-Mods $true
       if (-not $script:ProfMods) { throw 'The Dirt Town profile folder was not found. Start the game once, then try again.' }
+      # only the host's loader mods: the player's own go aside, untouched, until Back to my mods
+      [void](Enter-HostMode @{} $false)
+      $mods = Get-Mods $true
       $done = New-Object System.Collections.ArrayList
       $notes = New-Object System.Collections.ArrayList
       $skip = @{}
       # which Nexus mod each folder came from (packs from 1.8.4 on), so versions compare like the host's
-      $packLinks = @{}
+      $packLinks = @{}; $pj = $null
       try {
         $pj = FromJson ([IO.File]::ReadAllText((Join-Path $root 'fmm-pack.json')))
         $pitems = G $pj 'items'
@@ -1618,6 +1627,16 @@ function Install-File([string]$file, [int]$nexusId, [string]$nexusVersion, $job)
         }
       }
       $script:Mods = $null
+      # another version of the mod loader can still make a difference
+      if ($pj -and [int](G $pj 'v') -ge 2) {
+        $hl = [string](G $pj 'loader')
+        if ($hl) {
+          $ml = ''; $mdll = Join-Path $script:GameDir 'version.dll'; if (Test-Path -LiteralPath $mdll) { $ml = [string](Get-LoaderVersionOf $mdll) }
+          if ((Compare-Ver $hl $ml) -ne 0) { [void]$notes.Add("The host uses Dirt Town Mod Loader $hl, you have $(if ($ml) { $ml } else { 'none' }): use the same one (Compare has a button for it).") }
+        }
+      }
+      if ((Get-HostMode).mine) { [void]$notes.Add('Your own loader mods are kept aside: press Back to my mods (MULTIPLAYER) when you are done.') }
+      [void]$notes.Add('Start Dirt Town again before you join: the mod loader puts these in at game start.')
       $msg = if ($done.Count) { 'Installed the host''s mods: ' + ($done -join ', ') + '.' } else { 'Nothing new to install from the host''s pack.' }
       if ($notes.Count) { $msg += ' ' + ($notes -join ' ') }
       return @{ ok = $true; message = $msg }
@@ -2048,6 +2067,22 @@ function Unpack-Code([string]$c) {
   return ,$o
 }
 
+# Joining is checked in two ways. Mods in the game's own format (profile and Workshop) are synced by the game: it gets
+# the host's and turns the player's own off for that session. The game's own data files are only compared, and a
+# difference is "your game data differs from the host's". Loader mods change those files (through the loader), so they
+# are what has to match: an override folder or [[site_edit]]. (Seen 2026-12-16: updating mods that only add files did
+# not change the game's data stamp.)
+function Test-ChangesData($e) {
+  if ($e.where -ne 'game') { return $false }
+  if ($e.zip) { return $false }
+  foreach ($d in (Find-ModDirs $e.path)) {
+    if (Test-Path -LiteralPath (Join-Path $d 'override')) { return $true }
+    $tf = Join-Path $d 'mod.toml'
+    if ((Test-Path -LiteralPath $tf) -and [IO.File]::ReadAllText($tf) -match '(?m)^\s*\[\[site_edit\]\]') { return $true }
+  }
+  return $false
+}
+
 function Api-Share {
   $llog = Get-LoaderLog
   $mods = Get-Mods $true
@@ -2059,13 +2094,14 @@ function Api-Share {
     if ($sid -eq $LoaderNexusId) { $sid = 0 }   # a mod linked to the loader's page by mistake
     $hm = @{ n = $e.name; i = $sid; v = $(if ($e.nexusVersion) { $e.nexusVersion } else { [string]$e.version }); k = $e.key; w = $(if ($e.where -in @('profile', 'workshop')) { 'p' } else { 'g' }); m = @($e.mods); h = (Get-ContentHash $e.path); x = [int]($sid -le 0) }
     if ($e['workshopItem']) { $hm['ws'] = [string]$e['workshopItem'] }
+    if (Test-ChangesData $e) { $hm['d'] = 1 }
     if ($e.where -eq 'profile') { $src = Get-LoaderSource $e.path; if ($null -ne $src) { $hm['lc'] = $src } }   # made by the mod loader from a loader mod
     [void]$list.Add($hm)
   }
   $myLoader = $llog.version
   $ldll = if ($script:GameDir) { Join-Path $script:GameDir 'version.dll' } else { '' }
   if ($ldll -and (Test-Path -LiteralPath $ldll)) { $dv = Get-LoaderVersionOf $ldll; if ($dv) { $myLoader = [string]$dv } }
-  $obj = @{ a = $AppVersion; g = $llog.build; gv = $llog.gameVersion; l = $myLoader; t = (Get-Date).ToString('yyyy-MM-dd HH:mm'); mods = $list }
+  $obj = @{ a = $AppVersion; g = $llog.build; gv = $llog.gameVersion; l = $myLoader; t = (Get-Date).ToString('yyyy-MM-dd HH:mm'); s = (Get-DataStamp); mods = $list }
   return @{ ok = $true; code = (Pack-Code (ToJson $obj)); count = $list.Count; game = "$($llog.gameVersion) $($llog.build)"; loader = $myLoader }
 }
 
@@ -2120,6 +2156,11 @@ function Api-Match([string]$code) {
     elseif ((Compare-Ver $hostLoader $myLoader) -ne 0) { [void]$top.Add(@{ bad = $true; text = "The host uses Dirt Town Mod Loader $hostLoader, you have $myLoader. Use the same version."; loader = $hostLoader }) }
     else { [void]$top.Add(@{ bad = $false; text = "Same mod loader as the host ($hostLoader)." }) }
   }
+  $hostStamp = [string](G $h 's'); $myStamp = if ($hostStamp) { Get-DataStamp } else { '' }
+  if ($hostStamp -and $myStamp) {
+    if ($hostStamp -eq $myStamp) { [void]$top.Add(@{ bad = $false; text = 'Your game data is the same as the host''s: Dirt Town should let you join.' }) }
+    else { [void]$top.Add(@{ bad = $true; text = 'Your game data is not the same as the host''s: Dirt Town will say "your game data differs". Fix the mods marked "can stop you joining", or install the host''s pack.' }) }
+  }
   foreach ($hm in (G $h 'mods')) {
     $id = [int](G $hm 'i')
     if ($id -eq $LoaderNexusId) {
@@ -2161,6 +2202,11 @@ function Api-Match([string]$code) {
         if ($hh) { $mine = Get-ContentHash $e.path; if ($mine -and $mine -ne $hh) { $it.state = 'files'; $it.text = 'Same version, but the files are not the same (changed or a different download). Reinstall it, or copy the host''s files.' } }
       }
     }
+    if ([string](G $hm 'w') -eq 'p') {
+      if ($it.state -notin @('ok', 'auto')) { $it.state = 'auto'; $it.text = 'The game takes care of this one: it gets the host''s copy when you join.' }
+    } elseif ($it.state -ne 'ok' -and ([int](G $hm 'd') -eq 1 -or ($e -and (Test-ChangesData $e)))) {
+      $it.blocks = $true; $it.text = 'Can stop you joining: it changes the game''s files. ' + $it.text
+    }
     [void]$items.Add($it)
   }
   foreach ($e in $mods) {
@@ -2168,17 +2214,16 @@ function Api-Match([string]$code) {
     # a copy the mod loader makes from a loader mod comes and goes with that loader mod
     if ($e.where -eq 'profile' -and $null -ne (Get-LoaderSource $e.path)) { continue }
     $lv = if ($e.nexusVersion) { $e.nexusVersion } else { [string]$e.version }
-    if ($e.where -eq 'workshop') {
-      # FREEDOM can not switch a subscription off: Steam owns it
-      [void]$items.Add(@{ name = $e.name; nexusId = 0; hostVersion = ''; localVersion = $lv; key = ''; state = 'extra'; strict = $true; workshopId = [string]$e['workshopItem']
-          text = 'The host is not subscribed to this Steam Workshop mod. Unsubscribe in Steam to play exactly like the host (or ask the host to subscribe).' })
+    if ($e.where -in @('profile', 'workshop')) {
+      [void]$items.Add(@{ name = $e.name; nexusId = $e.nexusId; hostVersion = ''; localVersion = $lv; key = ''; state = 'auto'; strict = $true; text = 'Only you have this one. The game turns it off by itself while you play with the host.' })
       continue
     }
-    [void]$items.Add(@{ name = $e.name; nexusId = $e.nexusId; hostVersion = ''; localVersion = $lv; key = $e.key; state = 'extra'; strict = ($e.where -eq 'profile')
-        text = 'The host does not have it. Switch it off to play exactly like the host.' })
+    $blocks = Test-ChangesData $e
+    [void]$items.Add(@{ name = $e.name; nexusId = $e.nexusId; hostVersion = ''; localVersion = $lv; key = $e.key; state = 'extra'; strict = $false; blocks = $blocks
+        text = $(if ($blocks) { 'Can stop you joining: it changes the game''s files. ' } else { '' }) + 'The host does not have it. Switch it off to play exactly like the host.' })
   }
   $bad = @($items | Where-Object { $_.state -notin @('ok', 'auto') }).Count + @($top | Where-Object { $_.bad }).Count
-  return @{ ok = $true; items = $items; top = $top; problems = $bad; hostCount = @(G $h 'mods').Count; made = [string](G $h 't') }
+  return @{ ok = $true; items = $items; top = $top; problems = $bad; blocking = @($items | Where-Object { $_['blocks'] }).Count; hostCount = @(G $h 'mods').Count; made = [string](G $h 't') }
 }
 
 # an old copy of the mod loader's own files (mods\mod_loader with loader\version.dll): not a mod, never packed or installed from a pack
@@ -2239,7 +2284,9 @@ function Api-Pack {
       [void]$items.Add(@{ name = $e.name; where = $sub; folder = $folder; nexusId = [int]$e.nexusId; nexusVersion = [string]$e.nexusVersion; workshopId = [string]$e['workshopItem']; modId = [string]$e['modId']; version = [string]$e.version })
     }
     $names = @($sel | ForEach-Object { $_.name })
-    [IO.File]::WriteAllText((Join-Path $work 'fmm-pack.json'), (ToJson @{ v = 2; made = (Get-Date).ToString('o'); by = "$AppName $AppVersion"; mods = $names; items = $items }), $Utf8)
+    $ldll = if ($script:GameDir) { Join-Path $script:GameDir 'version.dll' } else { '' }
+    $lver = if ($ldll -and (Test-Path -LiteralPath $ldll)) { [string](Get-LoaderVersionOf $ldll) } else { '' }
+    [IO.File]::WriteAllText((Join-Path $work 'fmm-pack.json'), (ToJson @{ v = 2; loader = $lver; made = (Get-Date).ToString('o'); by = "$AppName $AppVersion"; mods = $names; items = $items }), $Utf8)
     [IO.File]::WriteAllText((Join-Path $work 'HOW TO INSTALL.txt'), "Mods shared from a friend's Dirt Town.`r`nIn FREEDOM Mod Manager $AppVersion or newer: MULTIPLAYER > paste the host's code > Compare > press 'Install the host's pack' and pick this file.`r`nOr: INSTALLED > Install from file. Or drop this zip on the manager's window.`r`nSteam Workshop mods are in it too (folder workshop): subscribing to them in Steam works as well, and keeps them updated.`r`n", $Utf8)
     $out = Join-Path $script:DlDir ('Dirt Town mods from a friend ' + (Get-Date).ToString('yyyy-MM-dd HHmm') + '.zip')
     if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Force }
@@ -2251,6 +2298,131 @@ function Api-Pack {
     if ($size -gt 10MB) { $msg += ' It is bigger than Discord''s free upload limit (10 MB): use Google Drive, OneDrive or similar to send it.' }
     return @{ ok = $true; message = $msg; file = $out }
   } finally { try { Remove-Item -LiteralPath $work -Recurse -Force } catch {} }
+}
+
+# Playing with only the host's mods. Dirt Town turns the player's own-format mods off by itself when joining, but not
+# loader mods (<game>\mods). Those move, untouched, to <game>\mods_mine; "Back to my mods" swaps them back and keeps
+# the host's in <game>\mods_host for the next time. Same drive, so moving is instant and nothing is copied or deleted.
+function Get-HostDirs { return @{ mine = (Join-Path $script:GameDir 'mods_mine'); host = (Join-Path $script:GameDir 'mods_host') } }
+
+function Get-HostMode {
+  if ($script:Cur.kind -ne 'dirttown' -or -not $script:GameDir) { return @{ on = $false; mine = 0; saved = 0 } }
+  $d = Get-HostDirs
+  $cnt = { param($p) if (Test-Path -LiteralPath $p) { @(Get-ChildItem -LiteralPath $p -Force).Count } else { 0 } }
+  $mine = & $cnt $d.mine
+  return @{ on = ($mine -gt 0 -or [bool](G $State 'hostMode')); mine = $mine; saved = (& $cnt $d.host) }
+}
+
+function Move-Mods($paths, [string]$to) {
+  New-Item -ItemType Directory -Path $to -Force | Out-Null
+  foreach ($p in $paths) {
+    if (-not (Test-Path -LiteralPath $p)) { continue }
+    $dst = Join-Path $to (Split-Path -Leaf $p)
+    if (Test-Path -LiteralPath $dst) { Remove-ToBin $dst }
+    Move-Item -LiteralPath $p -Destination $dst
+  }
+}
+
+# $keep: keys of loader mods that are the same as the host's. $useSaved: bring the host's mods from last time back.
+function Enter-HostMode($keep, [bool]$useSaved) {
+  if ($script:Cur.kind -ne 'dirttown' -or -not $script:GameMods) { throw 'The Dirt Town game folder was not found. Set it in Settings, then try again.' }
+  if (Game-Running) { throw 'Close Dirt Town first: the game is using the mods.' }
+  $d = Get-HostDirs
+  $hm = G $State 'hostMode'
+  if ((Get-HostMode).on) {
+    # already playing with a host's mods: the ones from that host make room, the player's own stay where they are
+    $old = New-Object System.Collections.ArrayList
+    # mods of the player's own that were kept (the same as the last host's) go aside with the rest of theirs
+    if (-not $hm) { $hm = @{ since = (Get-Date).ToString('o'); links = @{}; keep = @() }; $State['hostMode'] = $hm }
+    $own = @{}; $kl = G $hm 'keep'; foreach ($k in @($kl)) { if ($k) { $own[[string]$k] = $true } }
+    $mineToo = New-Object System.Collections.ArrayList
+    foreach ($e in (Get-Mods $true)) { if ($e.where -eq 'game' -and -not $e.core -and -not $keep.ContainsKey($e.key)) { if ($own.ContainsKey($e.key)) { [void]$mineToo.Add($e) } else { [void]$old.Add($e) } } }
+    foreach ($e in $mineToo) { $lk = G $State['links'] $e.key; if ($lk) { $hm['links'][$e.key] = $lk }; [void]$own.Remove($e.key); [void]$State['links'].Remove($e.key) }
+    $hm['keep'] = @($own.Keys)
+    Save-State
+    if ($mineToo.Count) { Move-Mods @($mineToo | ForEach-Object { $_.path }) $d.mine }
+    if ($old.Count) { Move-Mods @($old | ForEach-Object { $_.path }) $d.host }
+    foreach ($e in $old) { [void]$State['links'].Remove($e.key) }
+    $script:Mods = $null; $script:StateDirty = $true
+    return 0
+  }
+  $move = New-Object System.Collections.ArrayList; $links = @{}
+  foreach ($e in (Get-Mods $true)) {
+    if ($e.where -ne 'game' -or $e.core -or $keep.ContainsKey($e.key)) { continue }
+    [void]$move.Add($e); $lk = G $State['links'] $e.key; if ($lk) { $links[$e.key] = $lk }
+  }
+  $State['hostMode'] = @{ since = (Get-Date).ToString('o'); links = $links; keep = @($keep.Keys) }
+  Save-State
+  Move-Mods @($move | ForEach-Object { $_.path }) $d.mine
+  foreach ($e in $move) { [void]$State['links'].Remove($e.key) }
+  if ($useSaved -and (Test-Path -LiteralPath $d.host)) {
+    Move-Mods @(Get-ChildItem -LiteralPath $d.host -Force | Where-Object { -not (Test-Path -LiteralPath (Join-Path $script:GameMods $_.Name)) } | ForEach-Object { $_.FullName }) $script:GameMods
+    $hl = G $State 'hostLinks'; if ($hl) { foreach ($k in @($hl.Keys)) { $State['links'][$k] = $hl[$k] } }
+  }
+  $script:Mods = $null; $script:StateDirty = $true
+  Log "host's mods only: $($move.Count) loader mod(s) moved to $($d.mine)"
+  return $move.Count
+}
+
+function Exit-HostMode {
+  if (-not (Get-HostMode).on) { throw 'Your own mods are already in place.' }
+  if (Game-Running) { throw 'Close Dirt Town first: the game is using the mods.' }
+  $d = Get-HostDirs; $hm = G $State 'hostMode'
+  $keep = @{}; $kl = G $hm 'keep'; foreach ($k in @($kl)) { if ($k) { $keep[[string]$k] = $true } }
+  $out = New-Object System.Collections.ArrayList; $hl = @{}
+  foreach ($e in (Get-Mods $true)) {
+    if ($e.where -ne 'game' -or $e.core -or $keep.ContainsKey($e.key)) { continue }
+    [void]$out.Add($e); $lk = G $State['links'] $e.key; if ($lk) { $hl[$e.key] = $lk }
+  }
+  if ($out.Count) {
+    # only the latest host's mods are kept
+    if (Test-Path -LiteralPath $d.host) { foreach ($x in (Get-ChildItem -LiteralPath $d.host -Force)) { Remove-ToBin $x.FullName } }
+    Move-Mods @($out | ForEach-Object { $_.path }) $d.host
+    foreach ($e in $out) { [void]$State['links'].Remove($e.key) }
+    $State['hostLinks'] = $hl
+  }
+  $n = 0
+  if (Test-Path -LiteralPath $d.mine) {
+    $mine = @(Get-ChildItem -LiteralPath $d.mine -Force | ForEach-Object { $_.FullName }); $n = $mine.Count
+    Move-Mods $mine $script:GameMods
+    if (-not @(Get-ChildItem -LiteralPath $d.mine -Force).Count) { Remove-Item -LiteralPath $d.mine -Force }
+  }
+  $ml = G $hm 'links'; if ($ml) { foreach ($k in @($ml.Keys)) { $State['links'][$k] = $ml[$k] } }
+  [void]$State.Remove('hostMode')
+  $script:Mods = $null; $script:StateDirty = $true; Save-State
+  Log "back to my mods: $n loader mod(s) back, $($out.Count) of the host's kept in $($d.host)"
+  return @{ ok = $true; message = "Your $n loader mod(s) are back as they were. Start Dirt Town again to use them." }
+}
+
+function Api-HostMode([bool]$on, [string]$code) {
+  if (-not $on) { return Exit-HostMode }
+  $keep = @{}
+  if ($code.Trim()) { foreach ($it in (Api-Match $code).items) { if ($it.state -eq 'ok' -and [string]$it.key -like 'g:*') { $keep[[string]$it.key] = $true } } }
+  $saved = (Get-HostMode).saved -gt 0 -and -not $code.Trim()
+  $n = Enter-HostMode $keep $saved
+  $msg = "Moved $n of your loader mod(s) aside. Nothing is deleted: press Back to my mods when you are done."
+  if ($keep.Count) { $msg += " Kept $($keep.Count) that are the same as the host's." }
+  if ($saved) { $msg += ' Put back the host''s loader mods from last time.' } elseif (-not $code.Trim()) { $msg += ' If the host has loader mods on, install their pack too.' }
+  return @{ ok = $true; message = $msg + ' Start Dirt Town again before you join.' }
+}
+
+# The fingerprint of the game's data Dirt Town compares when joining ("data stamp" in its log, written in sessions only).
+# Only given when the loader mods have not changed since that run.
+function Get-DataStamp {
+  if (-not $script:ProfDir -or -not $script:GameMods -or -not (Test-Path -LiteralPath $script:GameMods)) { return '' }
+  $changed = (Get-Item -LiteralPath $script:GameMods).LastWriteTime
+  foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $script:ProfDir 'log') -Filter 'run.*.log' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 8)) {
+    # the run has to have started after the last change (its start is in the name)
+    $st = [datetime]::MinValue
+    if ($f.Name -notmatch '^run\.(\d{8}-\d{6})\.' -or -not [datetime]::TryParseExact($matches[1], 'yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$st)) { continue }
+    if ($st -lt $changed) { return '' }
+    $sr = $null
+    try {
+      $sr = New-Object IO.StreamReader((New-Object IO.FileStream($f.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)))
+      while ($null -ne ($l = $sr.ReadLine())) { if ($l -match '^data stamp: ([0-9a-f]{8,})') { return $matches[1] } }
+    } catch {} finally { if ($sr) { $sr.Close() } }
+  }
+  return ''
 }
 
 function Api-MatchFix([string]$code) {
@@ -2606,7 +2778,7 @@ function Api-State {
     lastUpdateCheck = [string](G $State 'lastUpdateCheck')
     appUpdate = (Get-AppUpdateState)
     catalogCount = $(if ($script:Catalog) { $script:Catalog.Count } else { 0 }); catalogError = $script:CatalogError
-    profiles = @($State['profiles'].Keys)
+    profiles = @($State['profiles'].Keys); hostMode = (Get-HostMode)
     live = @{ on = [bool](G $Settings 'liveCheck'); twitch = $script:Live.twitch; kick = $script:Live.kick; youtube = $script:Live.youtube; tiktok = $script:Live.tiktok; time = [string]$script:Live.time }
   }
 }
@@ -2862,6 +3034,7 @@ function Handle-Api([string]$method, [string]$path, $q, $body, [string]$uploadFi
     '/api/share' { return Api-Share }
     '/api/pack' { return Api-Pack }
     '/api/match' { return Api-Match ([string](G $body 'code')) }
+    '/api/hostmode' { return Api-HostMode ([bool](G $body 'on')) ([string](G $body 'code')) }
     '/api/match/fix' { return Api-MatchFix ([string](G $body 'code')) }
     '/api/link' {
       $key = [string](G $body 'key'); $id = [int](G $body 'id')
@@ -2924,7 +3097,7 @@ function Handle-Api([string]$method, [string]$path, $q, $body, [string]$uploadFi
       $name = Safe-Name ([string](G $q 'name'))
       $job = New-Job $name 'From a file you picked' 'installing'
       $r = Run-Install $uploadFile 0 '' $job
-      try { Remove-Item -LiteralPath $uploadFile -Force } catch {}
+      try { Remove-Item -LiteralPath $uploadFile -Force; $ud = Split-Path -Parent $uploadFile; if ((Split-Path -Leaf $ud) -like 'upload-*') { Remove-Item -LiteralPath $ud -Force } } catch {}
       return @{ ok = [bool]($r.ok -or $r.deferred); message = $r.message }
     }
     '/api/jobs/clear' {
@@ -3034,9 +3207,11 @@ function Handle-Client($client) {
   $len = 0L; if ($hdrs['content-length']) { $len = [long]$hdrs['content-length'] }
   $body = $null; $uploadFile = ''
   if ($path -eq '/api/upload') {
-    $dir = Join-Path $DataDir 'work'; New-Item -ItemType Directory -Path $dir -Force | Out-Null
-    $nm = Safe-Name ([string]$q['name']); if (-not ([IO.Path]::GetExtension($nm) -in @('.zip', '.rar', '.7z'))) { $nm += '.zip' }
-    $uploadFile = Join-Path $dir ('upload-' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '-' + $nm)
+    $dir = Join-Path $DataDir ('work\upload-' + [guid]::NewGuid().ToString('N').Substring(0, 6)); New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    # not Safe-Name: it cuts at 60 characters, and the Nexus number and version are at the end of the name
+    $nm = (([string]$q['name']) -replace '[\\/:*?"<>|\x00-\x1f]', ' ').Trim().TrimStart('.').TrimEnd('.', ' '); if (-not $nm) { $nm = 'mod' }
+    if ($nm.Length -gt 120) { $nx0 = [IO.Path]::GetExtension($nm); if ($nx0.Length -gt 5) { $nx0 = '' }; $nm = $nm.Substring(0, 120 - $nx0.Length) + $nx0 }; if (-not ([IO.Path]::GetExtension($nm) -in @('.zip', '.rar', '.7z'))) { $nm += '.zip' }
+    $uploadFile = Join-Path $dir $nm
     $fs = [IO.File]::Create($uploadFile)
     try {
       if ($rest -gt 0) { $fs.Write($all, $hdrEnd + 4, $rest) }

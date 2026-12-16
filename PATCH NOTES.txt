@@ -2,6 +2,27 @@ FREEDOM MOD MANAGER - PATCH NOTES
 A mod manager for Dirt Town, made for SLANGER
 ===================================================
 
+v1.8.6 - Play with only the host's mods
+- New: installing a friend's pack now puts in only the host's loader mods. Your own are moved
+  aside, untouched, to the folder mods_mine in the game folder. "Back to my mods" in MULTIPLAYER
+  brings them back as they were, and keeps the host's for next time ("Use the host's mods from
+  last time"). Packs replaced your versions of the same loader mods before, and left your other
+  ones on, which could stop you joining.
+- New: codes carry the game's data stamp, the fingerprint Dirt Town compares when you join. When
+  both are known, Compare says whether your game data is the same before you try. The game only
+  writes it when you host or join, so it can be missing. Both need 1.8.6 or newer.
+- New: Compare marks the mods that "can stop you joining" and lists them first. These are mod
+  loader mods that change the game's own files: you and the host need the same version of each.
+- Changed: mods in the game's own format (the game's mods folder and the Steam Workshop) no
+  longer count as something to fix. Dirt Town gets the host's copies and turns yours off by
+  itself while you play together, so Compare shows AUTO. You do not have to unsubscribe.
+- New: installing a friend's pack tells you when the host uses another version of the mod loader
+  (packs made with 1.8.6 or newer).
+- Fixed: a mod with a number in its name (like PAVER 6908 V2.0) was linked to the wrong Nexus
+  page, so it was never offered for update. Existing links are put right by themselves.
+- Fixed: mods dropped on the window or picked with Install from file got a folder name that
+  started with "upload-". They keep their own name now.
+
 v1.8.5 - No double Workshop mods from packs
 - Fixed: installing a friend's pack when you are subscribed to one of its Steam Workshop mods
   left the copy from an earlier pack in place, so the game got that mod twice. That copy now

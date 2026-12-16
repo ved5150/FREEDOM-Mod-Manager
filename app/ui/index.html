@@ -360,6 +360,7 @@ footer{flex:none;display:flex;align-items:center;gap:14px;padding:10px 22px;back
           <div class="btns"><button class="btn y" id="compare">Compare</button><button class="btn" id="fixmatch" style="display:none">Switch mods on/off to match</button></div>
         </div>
       </div>
+      <div class="sec" id="hostmode"></div>
       <div id="matchres"></div>
     </div>
   </section>
@@ -495,6 +496,7 @@ async function refresh(){
   $("#q").placeholder = "Search " + cur.name + " mods...";
   const bn = $("#bnote");
   if (cur.kind === "fs") { bn.style.display = ""; bn.textContent = "Most Farming Simulator 25 mods are on GIANTS ModHub inside the game. Mods you get there land in the same mods folder, so they show up in INSTALLED too, where you can switch them on and off."; } else bn.style.display = "none";
+  if (dt) renderHostMode();
   $("#sub").textContent = [ "FREEDOM Mod Manager " + S.app.version,
     g.version ? (cur.name + " " + g.version + " " + g.build + " (" + g.branch + ")") : (g.found ? cur.name + " found" : cur.name + " not found"),
     S.modsOn + " mods on",
@@ -1183,6 +1185,18 @@ document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.da
 
 /* ---------------- multiplayer ---------------- */
 let lastCode = "";
+// playing with only the host's mods: the player's own loader mods are kept aside
+let hostModeHtml = "";
+function renderHostMode(){
+  const h = (S && S.hostMode) || {}, run = S && S.game && S.game.running;
+  const html = h.on
+    ? `<h3>You have the host's mods in</h3><p>Your own ${h.mine} loader mod(s) are kept aside, untouched. When you are done playing with your friend, press Back to my mods.</p>
+       <div class="btns"><button class="btn y" id="hm-off"${run ? " disabled" : ""}>Back to my mods</button><button class="btn" data-hostpack="1">Install the host's pack...</button>${run ? `<span class="note" style="align-self:center">Close Dirt Town first.</span>` : ""}</div>`
+    : `<h3>Play with only the host's mods</h3><p>Best: get the host's pack (they press Pack mods for friends) and install it here. FREEDOM moves your own loader mods aside and puts in exactly the host's. Nothing of yours is deleted, and one button brings it back.</p>
+       <div class="btns"><button class="btn y" data-hostpack="1">Install the host's pack...</button><button class="btn" id="hm-on"${run ? " disabled" : ""}>${h.saved ? "Use the host's mods from last time" : "Only move my mods aside"}</button>${run ? `<span class="note" style="align-self:center">Close Dirt Town first.</span>` : ""}</div>
+       <div class="note">${h.saved ? "If the host changed their mods since then, install their new pack instead." : "Moving yours aside is enough when the host has no loader mods on. With the host's code pasted above, the ones that are the same as the host's stay."}</div>`;
+  if (html !== hostModeHtml) { hostModeHtml = html; $("#hostmode").innerHTML = html; }
+}
 async function compareCode(){
   const code = $("#hostcode").value.trim(); if (!code) { toast("Paste the host's code first.", true); return; }
   lastCode = code; $("#matchres").innerHTML = `<div class="note">Comparing (checking your files can take a few seconds)...</div>`;
@@ -1191,12 +1205,12 @@ async function compareCode(){
   const lbl = { ok:"OK", missing:"MISSING", off:"OFF", version:"VERSION", files:"FILES DIFFER", extra:"EXTRA", auto:"AUTO" };
   const cls = { ok:"s-ok", missing:"s-error", off:"s-warn", version:"s-warn", files:"s-warn", extra:"s-warn", auto:"s-new" };
   const order = { missing:0, version:1, files:2, off:3, extra:4, auto:5, ok:6 };
-  const items = r.items.slice().sort((a,b) => order[a.state] - order[b.state]);
+  const items = r.items.slice().sort((a,b) => (b.blocks ? 1 : 0) - (a.blocks ? 1 : 0) || order[a.state] - order[b.state]);
   const fixable = items.some(i => (i.state === "off" || i.state === "extra") && i.key);
   const dlIds = [...new Set(items.filter(i => (i.state === "missing" || i.state === "version") && i.nexusId > 0).map(i => i.nexusId))];
   window._dlIds = dlIds;
   $("#fixmatch").style.display = fixable ? "" : "none";
-  const head = r.problems ? `<span class="s-warn">${r.problems} thing(s) to fix before you join.</span>` : `<span class="s-ok">You match the host: you are ready to join.</span>`;
+  const head = r.problems ? `<span class="s-warn">${r.problems} thing(s) to fix before you join.</span>${r.blocking ? ` Start with the ${r.blocking} marked "can stop you joining".` : ""}` : `<span class="s-ok">You match the host: you are ready to join.</span>`;
   $("#matchres").innerHTML = `<div class="sec"><h3>Compared with the host's ${r.hostCount} mod(s)${r.made ? " (code made " + esc(r.made) + ")" : ""}</h3>
     <div style="font-size:.95rem;margin-bottom:8px">${head}</div>
     ${dlIds.length > 1 ? `<div class="btns"><button class="btn y" id="dlall">Download all missing from Nexus (${dlIds.length})</button><span class="note" style="align-self:center">Opens each one on Nexus: press Manual download on each page, they install by themselves.</span></div>` : ""}
@@ -1210,12 +1224,18 @@ async function compareCode(){
       if (i.state === "extra" && i.key) b = `<button class="btn" data-toggle="${esc(i.key)}">Switch off</button>`;
       return `<div class="irow" style="cursor:default"><div style="width:96px;flex:none" class="${cls[i.state]}"><b style="font-family:var(--head);font-size:.8rem;letter-spacing:.05em">${lbl[i.state]}</b></div>
         <div style="min-width:0;flex:1"><div class="iname">${esc(i.name)}<small>${i.hostVersion ? "host v" + esc(i.hostVersion) : ""}${i.localVersion ? "  ·  you v" + esc(i.localVersion) : ""}</small></div><div class="istat ${i.state === "ok" ? "s-unknown" : cls[i.state]}">${esc(i.text)}</div></div>${b}</div>`; }).join("")}
-    <p class="note">After installing or updating, press Compare again. The quickest way to get everything at once: the host presses Pack mods for friends and sends you the zip (it holds their Nexus and Steam Workshop mods too).</p></div>`;
+    <p class="note">After any change, start Dirt Town again before you join: the mod loader puts mods in at game start. AUTO: nothing to do. After installing or updating, press Compare again. The quickest way to get everything at once: the host presses Pack mods for friends and sends you the zip (it holds their Nexus and Steam Workshop mods too).</p></div>`;
 }
 $("#compare").addEventListener("click", compareCode);
 $("#packmods").addEventListener("click", async () => { toast("Packing your mods..."); await act("/api/pack", {}); });
 document.addEventListener("click", async e => {
   if (e.target.closest("[data-hostpack]")) { $("#file").click(); return; }
+  if (e.target.id === "hm-on" || e.target.id === "hm-off") {
+    const on = e.target.id === "hm-on"; e.target.disabled = true; hostModeHtml = "";
+    await act("/api/hostmode", { on, code: on ? $("#hostcode").value.trim() : "" });
+    if (lastCode) compareCode();
+    return;
+  }
   const lv = e.target.closest("[data-loaderver]");
   if (lv) { lv.disabled = true; await act("/api/loader/match", { version: lv.dataset.loaderver }); if (lastCode) compareCode(); return; }
   if (e.target.id === "dlall") {

@@ -1,4 +1,4 @@
-FREEDOM MOD MANAGER 1.8.5  -  a mod manager for Dirt Town
+FREEDOM MOD MANAGER 1.8.6  -  a mod manager for Dirt Town
 ============================================================
 
 Browse every Dirt Town mod on Nexus Mods, install with one click, switch mods on and off,
@@ -9,7 +9,7 @@ Free to share. Windows 10 or 11, Dirt Town on Steam.
 INSTALL (2 minutes)
 -------------------
 1. Unblock the zip first (Windows marks files from the internet):
-   right-click "FREEDOM-Mod-Manager-1.8.5.zip" > Properties > tick "Unblock" at the bottom > OK.
+   right-click "FREEDOM-Mod-Manager-1.8.6.zip" > Properties > tick "Unblock" at the bottom > OK.
    (No Unblock box? Skip this step.)
 
 2. Find your Dirt Town folder:
@@ -87,15 +87,18 @@ INSTALLED   every mod you have:
             - Uninstall all: removes every mod (to the Recycle Bin)
 DOWNLOADS   what is waiting, installing, done or failed.
 MULTIPLAYER play together with the same mods. If Dirt Town says "your game data differs from
-            the host's", your mods do not match the host's:
+            the host's", a mod loader mod (or the loader itself) is not the same as the host's.
+            Dirt Town brings its own mods and Workshop mods along by itself. To match:
             - quickest: the host presses "Pack mods for friends" and sends the zip from their
               Downloads folder (it holds all their mods: Nexus, Steam Workshop and their own);
-              friends press "Install the host's pack..." (or drop the zip on FREEDOM)
+              friends press "Install the host's pack..." (or drop the zip on FREEDOM).
+              Your own loader mods are moved aside meanwhile; "Back to my mods" brings them back
             - or the host presses "Make my code" and sends the code to friends; friends paste
               it and press Compare: it lists what to download, update, subscribe to or
               switch off, with a button for each. "Download all missing from Nexus" opens
               every missing mod at once; "Switch mods on/off to match" does the switching.
               Press Compare again until it says you match.
+            - start Dirt Town again after any change, and match again when one of you updates a mod
             - then join as usual: the host presses HOST in Dirt Town and sends the join link.
 MOD LOADER  the loader's version, your game build, and the loader's log. When a new loader
             is installed, FREEDOM moves the old copies (old mods\mod_loader folders, old
