@@ -45,6 +45,11 @@ public static class FmmSteam {
   [DllImport(D, CallingConvention = C)] [return: MarshalAs(UnmanagedType.I1)]
   public static extern bool SteamAPI_ISteamFriends_GetFriendGamePlayed(IntPtr self, ulong id, out GameInfo info);
 
+  [DllImport(D, CallingConvention = C)] public static extern void SteamAPI_ISteamFriends_RequestFriendRichPresence(IntPtr self, ulong id);
+  [DllImport(D, CallingConvention = C)] public static extern int SteamAPI_ISteamFriends_GetFriendRichPresenceKeyCount(IntPtr self, ulong id);
+  [DllImport(D, CallingConvention = C)] public static extern IntPtr SteamAPI_ISteamFriends_GetFriendRichPresenceKeyByIndex(IntPtr self, ulong id, int i);
+  [DllImport(D, CallingConvention = C, CharSet = CharSet.Ansi)] public static extern IntPtr SteamAPI_ISteamFriends_GetFriendRichPresence(IntPtr self, ulong id, string key);
+
   public static string Utf8(IntPtr p) {
     if (p == IntPtr.Zero) return "";
     int n = 0; while (Marshal.ReadByte(p, n) != 0) n++;
@@ -82,10 +87,22 @@ try {
     if (-not [FmmSteam]::SteamAPI_ISteamFriends_GetFriendGamePlayed($fr, $id, [ref]$gi)) { continue }
     $inGame++
     if (($gi.GameId -band 0xFFFFFF) -ne $AppId) { continue }   # the low 24 bits are the app id
-    [void]$dt.Add(@{ name = [FmmSteam]::Utf8([FmmSteam]::SteamAPI_ISteamFriends_GetFriendPersonaName($fr, $id)); open = ($gi.Lobby -ne 0) })
+    [void]$dt.Add(@{ name = [FmmSteam]::Utf8([FmmSteam]::SteamAPI_ISteamFriends_GetFriendPersonaName($fr, $id)); id = $id; lobby = ($gi.Lobby -ne 0); open = ($gi.Lobby -ne 0); keys = '' })
+  }
+  # the game's own status for friends: its 'connect' value is what Steam's Join Game button uses
+  foreach ($f in $dt) { [FmmSteam]::SteamAPI_ISteamFriends_RequestFriendRichPresence($fr, $f.id) }
+  $until = (Get-Date).AddSeconds($(if ($dt.Count) { 3 } else { 0 }))
+  while ((Get-Date) -lt $until) { [FmmSteam]::SteamAPI_RunCallbacks(); Start-Sleep -Milliseconds 100 }
+  foreach ($f in $dt) {
+    $kc = [FmmSteam]::SteamAPI_ISteamFriends_GetFriendRichPresenceKeyCount($fr, $f.id)
+    $ks = @(); for ($k = 0; $k -lt $kc; $k++) { $ks += [FmmSteam]::Utf8([FmmSteam]::SteamAPI_ISteamFriends_GetFriendRichPresenceKeyByIndex($fr, $f.id, $k)) }
+    $con = [FmmSteam]::Utf8([FmmSteam]::SteamAPI_ISteamFriends_GetFriendRichPresence($fr, $f.id, 'connect'))
+    if ($con) { $f.open = $true }
+    # the ids in it let anyone join: show only its shape
+    $f.keys = "lobby shown: $($f.lobby), status keys: $(if ($ks) { $ks -join ', ' } else { 'none' }), connect: $(if ($con) { $con -replace '\d{6,}', '<id>' } else { 'none' })"
   }
   Write-Output "Friends: $n, online: $online, in a game: $inGame, in Dirt Town: $($dt.Count), with a game you can join: $(@($dt | Where-Object { $_.open }).Count)"
   if (-not $CountsOnly) {
-    foreach ($f in $dt) { Write-Output ("  {0}: {1}" -f $f.name, $(if ($f.open) { 'has a game open (join link available)' } else { 'in Dirt Town, no open game visible' })) }
+    foreach ($f in $dt) { Write-Output ("  {0}: {1}" -f $f.name, $(if ($f.open) { 'has a game open (join link available)' } else { 'in Dirt Town, no open game visible' })); Write-Output "      ($($f.keys))" }
   }
 } finally { [FmmSteam]::SteamAPI_Shutdown() }
