@@ -4,7 +4,7 @@ param([string]$Nxm = '', [switch]$NoWindow)
 
 $ErrorActionPreference = 'Stop'
 $AppName    = "FREEDOM Mod Manager"
-$AppVersion = '1.8.6'
+$AppVersion = '1.8.7'
 $AppDir     = $PSScriptRoot
 $Root       = Split-Path -Parent $AppDir
 $DataDir    = Join-Path $Root 'data'
@@ -355,12 +355,46 @@ function Get-DirSize([string]$path) {
 
 # ------------------------------------------------------------------ the loader's log and the game's log
 $script:LoaderLogCache = $null
+# The game's own version, from dirttown.exe ("0.2.0-8bc760ee0dcf"). The loader's log only changes when the game
+# starts with it, so after a Dirt Town update it still names the old build: this one is right at once.
+$script:ExeBuild = @{ time = [datetime]::MinValue; version = ''; build = '' }
+function Get-ExeBuild {
+  $exe = if ($script:GameDir) { Join-Path $script:GameDir 'dirttown.exe' } else { '' }
+  if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { return @{ time = [datetime]::MinValue; version = ''; build = '' } }
+  $t = (Get-Item -LiteralPath $exe).LastWriteTime
+  if ($script:ExeBuild.time -ne $t) {
+    $v = ''; $b = ''
+    try { $pv = [string]([Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion; if ($pv -match '^(\d+(?:\.\d+)+)[-+ ]([0-9a-f]{7,})') { $v = $matches[1]; $b = $matches[2] } } catch {}
+    $script:ExeBuild = @{ time = $t; version = $v; build = $b }
+  }
+  return $script:ExeBuild
+}
+
+# the loader log's game version replaced by the exe's; logBuild keeps what the log said, stale = the game changed since
+function Add-ExeBuild($r) {
+  if (-not $r.ContainsKey('logBuild')) { $r['logBuild'] = [string]$r.build; $r['logGameVersion'] = [string]$r.gameVersion }
+  $x = Get-ExeBuild
+  if ($x.build) { $r.build = $x.build; $r.gameVersion = $x.version } else { $r.build = $r['logBuild']; $r.gameVersion = $r['logGameVersion'] }
+  $r['stale'] = [bool]($x.build -and $r['logBuild'] -and $x.build -ne $r['logBuild'])
+  if (-not $r.ContainsKey('logSteamBuild')) { $r['logSteamBuild'] = [string]$r.steamBuild }
+  $r.steamBuild = $r['logSteamBuild']
+  if ($r['stale'] -or -not $r.steamBuild) {
+    # Steam's build number from the app manifest (steamapps\appmanifest_<app>.acf, two folders up from the game)
+    $r.steamBuild = ''
+    try {
+      $acf = Join-Path (Split-Path -Parent (Split-Path -Parent $script:GameDir)) "appmanifest_$SteamAppId.acf"
+      if (Test-Path -LiteralPath $acf) { $mb = [regex]::Match([IO.File]::ReadAllText($acf), '"buildid"\s+"(\d+)"'); if ($mb.Success) { $r.steamBuild = $mb.Groups[1].Value } }
+    } catch {}
+  }
+  return $r
+}
+
 function Get-LoaderLog {
   $path = if ($script:GameMods) { Join-Path $script:GameMods 'modloader.log' } else { '' }
   # no log yet (the game has not started with the loader since): the same fields, empty, or the scan of the mods fails
-  if (-not $path -or -not (Test-Path -LiteralPath $path)) { return @{ found = $false; time = $null; text = ''; version = ''; gameVersion = ''; build = ''; branch = ''; steamBuild = ''; byMod = @{}; loaded = @{}; code = @{}; failed = @{}; blocked = @{}; unsupported = $false; trial = @{}; format1 = @{}; notices = (New-Object System.Collections.ArrayList) } }
+  if (-not $path -or -not (Test-Path -LiteralPath $path)) { return Add-ExeBuild @{ found = $false; time = $null; text = ''; version = ''; gameVersion = ''; build = ''; branch = ''; steamBuild = ''; byMod = @{}; loaded = @{}; code = @{}; failed = @{}; blocked = @{}; unsupported = $false; trial = @{}; format1 = @{}; notices = (New-Object System.Collections.ArrayList) } }
   $t = (Get-Item -LiteralPath $path).LastWriteTime
-  if ($script:LoaderLogCache -and $script:LoaderLogCache.time -eq $t) { return $script:LoaderLogCache }
+  if ($script:LoaderLogCache -and $script:LoaderLogCache.time -eq $t) { return (Add-ExeBuild $script:LoaderLogCache) }
   $text = ''
   try {
     $fs = New-Object IO.FileStream($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
@@ -423,7 +457,7 @@ function Get-LoaderLog {
   }
   if ($r.unsupported) { [void]$r.notices.Insert(0, 'The mod loader does not know this Dirt Town build yet: code mods and file edits are off until a loader update (Nexus mod 87). Machines in the game''s own format still work.') }
   $script:LoaderLogCache = $r
-  return $r
+  return (Add-ExeBuild $r)
 }
 
 $script:RunLogCache = $null
@@ -642,12 +676,13 @@ function Api-Workshop($q) {
   if ($script:Cur.kind -ne 'dirttown') { return @{ ok = $false; error = 'The Steam Workshop tab is for Dirt Town.'; items = @() } }
   $text = ([string](G $q 'q')).Trim()
   $sort = [string](G $q 'sort'); if (-not $WsSorts.ContainsKey($sort)) { $sort = 'trend' }
-  $type = [string](G $q 'type'); if ($type -notin @('all', 'mods', 'sites')) { $type = 'all' }
+  $type = [string](G $q 'type'); if ($type -notin @('all', 'mods', 'sites', 'worlds')) { $type = 'all' }
   $page = 1; [void][int]::TryParse([string](G $q 'p'), [ref]$page); if ($page -lt 1) { $page = 1 }
   $bs = if ($text) { 'textsearch' } else { $WsSorts[$sort] }
   $url = "https://steamcommunity.com/workshop/browse/?appid=$SteamAppId&section=readytouseitems&days=-1&browsesort=$bs&actualsort=$bs&p=$page"
   if ($text) { $url += '&searchtext=' + [Uri]::EscapeDataString($text) }
-  if ($type -eq 'mods') { $url += '&requiredtags%5B%5D=Vehicle+mod' } elseif ($type -eq 'sites') { $url += '&excludedtags%5B%5D=Vehicle+mod' }
+  # Workshop tags: Vehicle mod, Map (sites), Savefile (worlds: saves published since the 20 December 2026 update)
+  if ($type -eq 'mods') { $url += '&requiredtags%5B%5D=Vehicle+mod' } elseif ($type -eq 'sites') { $url += '&requiredtags%5B%5D=Map' } elseif ($type -eq 'worlds') { $url += '&requiredtags%5B%5D=Savefile' }
 
   $hit = $script:WsCache[$url]
   if ($hit -and (G $q 'refresh') -ne '1' -and ((Get-Date) - $hit.time).TotalMinutes -lt 10) { return $hit.result }
@@ -687,7 +722,7 @@ function Api-Workshop($q) {
         subs = [long](G $d 'subscriptions'); favs = [long](G $d 'favorited'); size = [long](G $d 'file_size')
         created = (From-Unix (G $d 'time_created')); updated = (From-Unix (G $d 'time_updated'))
         thumb = [string](G $d 'preview_url'); tags = $tags
-        kind = $(if ($tags -contains 'Vehicle mod') { 'mod' } else { 'site' })
+        kind = $(if ($tags -contains 'Vehicle mod') { 'mod' } elseif ($tags -contains 'Savefile') { 'world' } else { 'site' })
         summary = $(if ($desc.Length -gt 220) { $desc.Substring(0, 220).TrimEnd() + '...' } else { $desc })
         description = $(if ($desc.Length -gt 4000) { $desc.Substring(0, 4000) + '...' } else { $desc })
       })
@@ -1038,6 +1073,7 @@ function Scan-Mods {
     $fv = [Diagnostics.FileVersionInfo]::GetVersionInfo($dll)
     $core.version = if ($llog.version) { $llog.version } else { [string]$fv.ProductVersion }
     $core.status = 'ok'; $core.statusText = if ($llog.found) { 'on (version.dll next to dirttown.exe)' } else { 'installed, the game has not started with it yet' }
+    if ($llog.stale) { $core.status = 'warn'; $core.statusText = "Dirt Town updated to build $($llog.build) since the loader last ran (on $($llog.logBuild)). Start the game once: the loader then says what still loads. Mods that change game files may need a loader update (Nexus mod 87)." }
   } else { $core.status = 'error'; $core.statusText = 'not installed: mods made for it will not load' }
   $core.nexusId = $LoaderNexusId; $core.description = 'Loads the mods in the game''s mods folder. FREEDOM Mod Manager works with it and never changes the game''s files.'
   [void]$list.Add($core)
@@ -1116,6 +1152,7 @@ function Scan-Mods {
       elseif ($wasLoaded) { $e.status = 'ok'; $e.statusText = 'loaded' }
       elseif (-not $llog.found) { $e.status = 'unknown'; $e.statusText = 'the game has not started with the loader yet' }
       else { $e.status = 'unknown'; $e.statusText = 'not seen at the last game start' }
+      if ($llog.stale -and $enabled -and $e.status -ne 'new') { $e.status = 'unknown'; $e.statusText = 'Dirt Town updated since the last game start: start the game to see if this still loads' }
       if (-not $e.zip -and (Test-Path -LiteralPath (Join-Path $it.FullName 'installed.stamp'))) {
         $e.status = 'warn'; $e.statusText = 'a Steam Workshop mod in the mod loader''s folder, where the game does not load it (an older FREEDOM put it here from a friend''s pack). Subscribe to it in Steam, or install the pack again: FREEDOM now puts it in the right place.'
       }
@@ -2411,6 +2448,7 @@ function Api-HostMode([bool]$on, [string]$code) {
 function Get-DataStamp {
   if (-not $script:ProfDir -or -not $script:GameMods -or -not (Test-Path -LiteralPath $script:GameMods)) { return '' }
   $changed = (Get-Item -LiteralPath $script:GameMods).LastWriteTime
+  $x = Get-ExeBuild; if ($x.time -gt $changed) { $changed = $x.time }   # a stamp from before a Dirt Town update says nothing
   foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $script:ProfDir 'log') -Filter 'run.*.log' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 8)) {
     # the run has to have started after the last change (its start is in the name)
     $st = [datetime]::MinValue
@@ -2993,7 +3031,7 @@ function Api-Loader {
   if ($dll -and (Test-Path -LiteralPath $dll)) { $installed = $true; $fv = [string]([Diagnostics.FileVersionInfo]::GetVersionInfo($dll).ProductVersion) }
   $sdk = if ($script:ProfMods) { Join-Path $script:ProfMods 'mod_loader' } else { '' }
   return @{ installed = $installed; version = $llog.version; fileVersion = $fv; game = @{ version = $llog.gameVersion; build = $llog.build; branch = $llog.branch; steamBuild = $llog.steamBuild }
-    lastStart = $(if ($llog.time) { $llog.time.ToString('o') } else { '' }); notices = $llog.notices; log = $llog.text
+    lastStart = $(if ($llog.time) { $llog.time.ToString('o') } else { '' }); notices = $(if ($llog.stale) { @("Dirt Town updated to build $($llog.build) since the loader last ran (on $($llog.logBuild)). What is below is from that run: start the game once to see what loads now.") + @($llog.notices) } else { $llog.notices }); log = $llog.text
     runLog = $rlog.text; runLogTime = $(if ($rlog.time) { $rlog.time.ToString('o') } else { '' }); sdk = $(if ($sdk -and (Test-Path -LiteralPath $sdk)) { $sdk } else { '' }) }
 }
 

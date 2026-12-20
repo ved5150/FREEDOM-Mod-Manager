@@ -240,7 +240,8 @@ footer{flex:none;display:flex;align-items:center;gap:14px;padding:10px 22px;back
       </select>
       <span class="chip on" data-wt="all">All</span>
       <span class="chip" data-wt="mods">Vehicle mods</span>
-      <span class="chip" data-wt="sites">Sites &amp; other</span>
+      <span class="chip" data-wt="sites">Sites</span>
+      <span class="chip" data-wt="worlds" title="Saves other players published: subscribing gives you a copy in a new save slot (achievements are off in it)">Worlds</span>
       <button class="btn" id="wrefresh">Refresh</button>
       <span class="note" id="wcount"></span>
     </div>
@@ -687,7 +688,7 @@ function renderWsList(){
       ${it.thumb ? `<img class="thumb" loading="lazy" src="${esc(it.thumb)}" alt="" onerror="this.outerHTML='<div class=\'thumb ph\'>${esc(initials(it.name))}</div>'">` : `<div class="thumb ph">${esc(initials(it.name))}</div>`}
       <div class="rbody">
         <div class="rname">${esc(it.name)}</div>
-        <div class="rmeta">by ${esc(it.author || "unknown")}  ·  ${it.kind === "mod" ? "vehicle mod" : "site"}  ·  updated ${esc(ago(it.updated))}${it.size ? "  ·  " + bytes(it.size) : ""}</div>
+        <div class="rmeta">by ${esc(it.author || "unknown")}  ·  ${it.kind === "mod" ? "vehicle mod" : it.kind === "world" ? "world (opens as a new save)" : "site"}  ·  updated ${esc(ago(it.updated))}${it.size ? "  ·  " + bytes(it.size) : ""}</div>
         <div class="rsum">${esc(it.summary)}</div>
         ${w ? `<div class="istat s-${esc(w.status)}" style="margin-top:4px">${esc(w.statusText)}</div>` : ""}
       </div>

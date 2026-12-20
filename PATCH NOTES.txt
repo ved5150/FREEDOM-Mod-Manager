@@ -2,6 +2,22 @@ FREEDOM MOD MANAGER - PATCH NOTES
 A mod manager for Dirt Town, made for SLANGER
 ===================================================
 
+v1.8.7 - Dirt Town's 20 December update
+- Fixed: FREEDOM learned the game's version only from the mod loader's log, which changes only
+  when the game starts with the loader. After a Dirt Town update it still showed the old build,
+  in INSTALLED, in your share code and in Compare. It now reads the version from dirttown.exe,
+  so it knows about an update straight away, and Steam's build number from Steam's own file.
+- New: after a Dirt Town update, the mod loader and its mods say that what FREEDOM knows is from
+  the old game, until the game has started once with the loader. Before, they kept saying
+  "loaded", from the run before the update.
+- Fixed: Compare no longer uses a data stamp from before a Dirt Town update. That stamp is
+  always different from the host's, so Compare would have said your game data differs.
+- New: STEAM WORKSHOP has a Worlds filter for the saves players can now publish. Subscribing
+  gives you a copy in a new save slot. Sites now shows only sites (it showed everything that
+  was not a vehicle mod).
+- Note: since this update Dirt Town keeps its game files in one data.pack file, no longer in a
+  data folder. Loader mods that change the game's files need a mod loader made for the new
+  build (Nexus mod 87, 4.0.6 or older is made for the old build). FREEDOM never changes the game's files.
 v1.8.6 - Steam friends, and play with only the host's mods
 - New: MULTIPLAYER shows your Steam friends in Dirt Town and who has a game open. "Compare
   mods" gets their mod list from their FREEDOM through Steam, no code to copy and paste, and
